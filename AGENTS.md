@@ -282,6 +282,13 @@ https://grilled-tiger-fish-lw.github.io/genshin-guide/shared/image-dict.js
 
 可选优化（都不紧急）：
 
-- `public/favicon.ico` 不存在（**已决定暂不处理**：等确定图标素材再加；加时要把 `index.html` 两行 link 改成 `%BASE_URL%favicon.ico`，否则项目页路径下照样 404）
+- ~~`public/favicon.ico` 不存在~~ **已补（2026-11-29）**：图标放 `public/icons/`（`favicon.ico` + `icon-512.png`），`index.html` 用 `./icons/…` 相对路径。**别写 `/favicon.ico`** —— 本站 base 是 `/adventurer-handbook/`，绝对路径会跑到域名根，必然 404。
 - `Field` 组件没有前后缀插槽，搜索框是内联写的，将来可抽成共用
 - 两个编辑器目前只能靠浏览器后退离开，可加一个「返回工具页」按钮
+
+### 站点图标（2026-11-29）
+
+- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里三条 link 都走 `./icons/…`。
+- 只写 `<link rel="icon" href="…ico">` 是不够的：ICO 里只有 BMP 帧时部分浏览器/桌面图标出不来，所以补一条 PNG 的 `rel="icon"`，并把 `apple-touch-icon` 指向 PNG（iOS 不认 .ico）。
+- 图标文件本身**只能在网页端上传**（清单式 Action 不能新建文件），清单里只负责改 link 和自检。
+- `ElMessageBox` 的按钮间距同理：`.el-button + .el-button { margin-left: 0 }` 把 EP 的默认间距归零了，凡是「没有 gap 的容器」都得自己补 `.el-message-box__btns { display:flex; gap:12px }`。

@@ -187,3 +187,11 @@ html.dark {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* 上面那条把 EP 自带的 12px 间距归零了，ElMessageBox 是另一套 DOM，
+   没有 gap 两个按钮就会贴在一起，这里补回来。 */
+.el-message-box__btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
