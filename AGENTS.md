@@ -288,7 +288,14 @@ https://grilled-tiger-fish-lw.github.io/genshin-guide/shared/image-dict.js
 
 ### 站点图标（2026-11-29）
 
-- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里三条 link 都走 `./icons/…`。
-- 只写 `<link rel="icon" href="…ico">` 是不够的：ICO 里只有 BMP 帧时部分浏览器/桌面图标出不来，所以补一条 PNG 的 `rel="icon"`，并把 `apple-touch-icon` 指向 PNG（iOS 不认 .ico）。
+- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
+- **网页图标优先 ico**：`<link rel="icon" href="./icons/favicon.ico" sizes="any" />`。PNG **不再当 `rel="icon"`** —— 它只作原图留存，外加 `apple-touch-icon`（iOS 不读 `.ico`，「添加到主屏幕」只能靠 PNG 那一份）。
 - 图标文件本身**只能在网页端上传**（清单式 Action 不能新建文件），清单里只负责改 link 和自检。
 - `ElMessageBox` 的按钮间距同理：`.el-button + .el-button { margin-left: 0 }` 把 EP 的默认间距归零了，凡是「没有 gap 的容器」都得自己补 `.el-message-box__btns { display:flex; gap:12px }`。
+
+### 清单与工作区（死规定，2026-11-29 定）
+
+- **清单只改一处**：永远直接编辑 `<仓库>/reorg-list.txt`，**不在工作区新建清单副本、不建 `lists/` 之类的目录**。预演可以 `cp` 到 `/tmp`，跑完即弃。
+- **清单不进回复正文**：长内容一律落盘到仓库那份清单里，回复只说改了什么、要跑什么。
+- **跑之前先确认这批没跑过**：`git log` 里已经有 `reorg: <批名>` 就说明落地了，别把同一份清单再跑一遍 —— 第二次一定停在「没找到原文」，因为原文已经被改掉了。
+- **规范与待办一律写进仓库的 `AGENTS.md`**，不要在工作区另放散文件。
