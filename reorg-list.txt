@@ -7,63 +7,119 @@
 #   CHECKS   一行一条命令，非 0 即中止
 # 跑法：改这个文件 → 提交 → Actions → Reorg → Run workflow（清单名 = 分支名）
 #
-# 最近一批：docs-fix —— icons-fix 已经在 PR #72 合并（图标、link、弹窗间距、CHANGELOG 都在），
-#   这批只补两件事：①「站点图标」那段改成 ico 优先的新说法（旧文写的「补一条 PNG 的 rel=icon」
-#   已经废了）②「清单只改一处」的死规定写进 AGENTS.md。纯文档，不动任何代码。
+# 基准：main @ e2dfa22（PR #73 reorg: docs-fix 已合并，图标 / 文档都齐了）
+# 最近一批：home-scroll —— 只有首页那条横向滚动条：el-row 带 :gutter 时 EP 加 -6px
+#   左右外边距，而同一个盒子上又写了 padding: 12px，边框盒 = 容器宽 + 12px，右边多出
+#   6px → el-scrollbar 冒出能左右拖的横条。拆成两层 + 关掉自绘横条兜底。
 
 == MOVES ==
 
 == EDITS ==
-### AGENTS.md
+### src/views/Home.vue
 <<<<
-- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里三条 link 都走 `./icons/…`。
->>>>
-<<<<
-- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
->>>>
-### AGENTS.md
-<<<<
-- 只写 `<link rel="icon" href="…ico">` 是不够的：ICO 里只有 BMP 帧时部分浏览器/桌面图标出不来，所以补一条 PNG 的 `rel="icon"`，并把 `apple-touch-icon` 指向 PNG（iOS 不认 .ico）。
->>>>
-<<<<
-- **网页图标优先 ico**：`<link rel="icon" href="./icons/favicon.ico" sizes="any" />`。PNG **不再当 `rel="icon"`** —— 它只作原图留存，外加 `apple-touch-icon`（iOS 不读 `.ico`，「添加到主屏幕」只能靠 PNG 那一份）。
->>>>
-### AGENTS.md
-<<<<
-- `ElMessageBox` 的按钮间距同理：`.el-button + .el-button { margin-left: 0 }` 把 EP 的默认间距归零了，凡是「没有 gap 的容器」都得自己补 `.el-message-box__btns { display:flex; gap:12px }`。
->>>>
-<<<<
-- `ElMessageBox` 的按钮间距同理：`.el-button + .el-button { margin-left: 0 }` 把 EP 的默认间距归零了，凡是「没有 gap 的容器」都得自己补 `.el-message-box__btns { display:flex; gap:12px }`。
+  <el-scrollbar class="ah-home__scroll">
+    <el-row class="ah-home" :gutter="12">
+      <el-col v-for="t in tools" :key="t.path" :span="12">
+        <RouterLink :to="t.path" class="ah-home__link">
+          <el-card shadow="never" class="ah-home__card">
+            <div class="ah-home__inner">
+              <span class="ah-home__icon" aria-hidden="true">
+                <SolarIcon :name="t.meta.icon" :size="18" />
+              </span>
 
-### 清单与工作区（死规定，2026-11-29 定）
+              <div class="ah-home__body">
+                <div class="ah-home__title">{{ t.meta.label }}</div>
+                <div class="ah-home__desc">{{ t.meta.desc }}</div>
+              </div>
+            </div>
+          </el-card>
+        </RouterLink>
+      </el-col>
+    </el-row>
+  </el-scrollbar>
+>>>>
+<<<<
+  <el-scrollbar class="ah-home__scroll">
+    <div class="ah-home">
+      <el-row class="ah-home__row" :gutter="12">
+        <el-col v-for="t in tools" :key="t.path" :span="12">
+          <RouterLink :to="t.path" class="ah-home__link">
+            <el-card shadow="never" class="ah-home__card">
+              <div class="ah-home__inner">
+                <span class="ah-home__icon" aria-hidden="true">
+                  <SolarIcon :name="t.meta.icon" :size="18" />
+                </span>
 
-- **清单只改一处**：永远直接编辑 `<仓库>/reorg-list.txt`，**不在工作区新建清单副本、不建 `lists/` 之类的目录**。预演可以 `cp` 到 `/tmp`，跑完即弃。
-- **清单不进回复正文**：长内容一律落盘到仓库那份清单里，回复只说改了什么、要跑什么。
+                <div class="ah-home__body">
+                  <div class="ah-home__title">{{ t.meta.label }}</div>
+                  <div class="ah-home__desc">{{ t.meta.desc }}</div>
+                </div>
+              </div>
+            </el-card>
+          </RouterLink>
+        </el-col>
+      </el-row>
+    </div>
+  </el-scrollbar>
+>>>>
+### src/views/Home.vue
+<<<<
+.ah-home__scroll {
+  height: 100%;
+}
+
+.ah-home {
+  padding: 12px;
+  row-gap: 12px;
+}
+>>>>
+<<<<
+.ah-home__scroll {
+  height: 100%;
+}
+
+/* 兜底：首页这一屏不该有横向滚动，EP 的自绘横条直接关掉 */
+.ah-home__scroll :deep(.el-scrollbar__bar.is-horizontal) {
+  display: none;
+}
+
+/* 内边距和 gutter 必须分成两层。
+   el-row 带 :gutter 时 EP 会加 margin-left/right: -6px，如果同一个盒子上再有
+   12px 内边距，边框盒会变成「容器宽 + 12px」，右边多出 6px —— 就是那条能左右拖的滚动条。
+   所以这一层只放内边距，负边距留给里面的 el-row。 */
+.ah-home {
+  padding: 12px;
+}
+
+.ah-home__row {
+  row-gap: 12px;
+}
+>>>>
+### CHANGELOG.md
+<<<<
+### 2026-11-21 · 凹陷处看得见了：暗色 `--color-sunken` 调到比卡片亮一档，分段菜单垫色与选中项拉开
+>>>>
+<<<<
+- **补充（同批 · 首页横向滚动条）**：首页底下一整条能左右拖。根因是 `el-row` 带 `:gutter="12"` 时 EP 会给它加 `-6px` 左右外边距，而同一个盒子上又写了 `padding: 12px` —— 边框盒 = 容器宽 + 12px，右边多出 6px。改法：内边距与 gutter 拆成两层（外层 `div` 只放 `padding`，`el-row` 只放 `row-gap`），并把 `.el-scrollbar__bar.is-horizontal` 一起关掉兜底。
+
+### 2026-11-21 · 凹陷处看得见了：暗色 `--color-sunken` 调到比卡片亮一档，分段菜单垫色与选中项拉开
+>>>>
+### AGENTS.md
+<<<<
 - **跑之前先确认这批没跑过**：`git log` 里已经有 `reorg: <批名>` 就说明落地了，别把同一份清单再跑一遍 —— 第二次一定停在「没找到原文」，因为原文已经被改掉了。
-- **规范与待办一律写进仓库的 `AGENTS.md`**，不要在工作区另放散文件。
->>>>
-### CHANGELOG.md
-<<<<
-- **经过**：① 图标统一放 `public/icons/`（`favicon.ico` + `icon-512.png` 原图），三条 link 全改 `./icons/…` 相对路径，并补一条 PNG 的 `rel="icon"` 加 `apple-touch-icon`（iOS 不认 .ico）。② `app.css` 给 `.el-message-box__btns` 补回 `display:flex; justify-content:flex-end; gap:12px`。
 >>>>
 <<<<
-- **经过**：① 图标统一放 `public/icons/`（`favicon.ico` + `icon-512.png` 原图），link 全改 `./icons/…` 相对路径；**网页图标优先 ico**，`apple-touch-icon` 指向 PNG（iOS 不认 `.ico`）。② `app.css` 给 `.el-message-box__btns` 补回 `display:flex; justify-content:flex-end; gap:12px`。
->>>>
-### CHANGELOG.md
-<<<<
-- **结果**：标签页与添加到桌面都有图标；确认弹窗两个按钮恢复 12px 间距。约定写进 `AGENTS.md`（图标路径一律相对、没有 gap 的容器要自己补）。
->>>>
-<<<<
-- **结果**：标签页与添加到桌面都有图标；确认弹窗两个按钮恢复 12px 间距。约定写进 `AGENTS.md`（图标路径一律相对、没有 gap 的容器要自己补），「清单只改一处」同时定为死规定。
+- **跑之前先确认这批没跑过**：`git log` 里已经有 `reorg: <批名>` 就说明落地了，别把同一份清单再跑一遍 —— 第二次一定停在「没找到原文」，因为原文已经被改掉了。
+- **改清单之前先 fetch，改完之后别再 reset**：`git fetch origin main:refs/remotes/origin/main --force` + `git reset --hard origin/main` 必须在**动笔之前**做完；清单写好（还没提交）之后再 `reset --hard`，会把清单一起冲掉，接着就会拿着旧基准出下一版（2026-12-03 栽过一次）。
 >>>>
 
 == DELETES ==
 
 == CHECKS ==
-grep -q "网页图标优先 ico" AGENTS.md
-grep -q "清单只改一处" AGENTS.md
-grep -q "跑之前先确认这批没跑过" AGENTS.md
-! grep -q "补一条 PNG 的" AGENTS.md
-! grep -q "补一条 PNG 的" CHANGELOG.md
-grep -q "网页图标优先 ico" CHANGELOG.md
-grep -q "两条 link" AGENTS.md
+grep -q 'class="ah-home__row"' src/views/Home.vue
+grep -q '<div class="ah-home">' src/views/Home.vue
+! grep -q 'el-row class="ah-home"' src/views/Home.vue
+grep -q "is-horizontal" src/views/Home.vue
+! grep -A2 "^\.ah-home {" src/views/Home.vue | grep -q "row-gap"
+grep -q "首页横向滚动条" CHANGELOG.md
+grep -q "改完之后别再 reset" AGENTS.md
