@@ -25,6 +25,8 @@
 - **经过**：① 图标统一放 `public/icons/`（`favicon.ico` + `icon-512.png` 原图），link 全改 `./icons/…` 相对路径；**网页图标优先 ico**，`apple-touch-icon` 指向 PNG（iOS 不认 `.ico`）。② `app.css` 给 `.el-message-box__btns` 补回 `display:flex; justify-content:flex-end; gap:12px`。
 - **结果**：标签页与添加到桌面都有图标；确认弹窗两个按钮恢复 12px 间距。约定写进 `AGENTS.md`（图标路径一律相对、没有 gap 的容器要自己补），「清单只改一处」同时定为死规定。
 
+- **补充（同批 · 首页横向滚动条）**：首页底下一整条能左右拖。根因是 `el-row` 带 `:gutter="12"` 时 EP 会给它加 `-6px` 左右外边距，而同一个盒子上又写了 `padding: 12px` —— 边框盒 = 容器宽 + 12px，右边多出 6px。改法：内边距与 gutter 拆成两层（外层 `div` 只放 `padding`，`el-row` 只放 `row-gap`），并把 `.el-scrollbar__bar.is-horizontal` 一起关掉兜底。
+
 ### 2026-11-21 · 凹陷处看得见了：暗色 `--color-sunken` 调到比卡片亮一档，分段菜单垫色与选中项拉开
 
 - **起因**：夜间模式里分段菜单的轨道、选中项、卡片 hover、已完成底色整片看不见 —— 它们都复用 `--color-sunken`，而暗色下它和 `--color-surface` 是同一个值（`#1f1e1b`）；另外 `el-segmented` 的垫色跟下面的大框融在一起，看不出分区。

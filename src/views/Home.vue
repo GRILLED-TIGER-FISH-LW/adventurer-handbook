@@ -9,24 +9,26 @@ const tools = router.options.routes.filter((r) => r.meta?.label)
 
 <template>
   <el-scrollbar class="ah-home__scroll">
-    <el-row class="ah-home" :gutter="12">
-      <el-col v-for="t in tools" :key="t.path" :span="12">
-        <RouterLink :to="t.path" class="ah-home__link">
-          <el-card shadow="never" class="ah-home__card">
-            <div class="ah-home__inner">
-              <span class="ah-home__icon" aria-hidden="true">
-                <SolarIcon :name="t.meta.icon" :size="18" />
-              </span>
+    <div class="ah-home">
+      <el-row class="ah-home__row" :gutter="12">
+        <el-col v-for="t in tools" :key="t.path" :span="12">
+          <RouterLink :to="t.path" class="ah-home__link">
+            <el-card shadow="never" class="ah-home__card">
+              <div class="ah-home__inner">
+                <span class="ah-home__icon" aria-hidden="true">
+                  <SolarIcon :name="t.meta.icon" :size="18" />
+                </span>
 
-              <div class="ah-home__body">
-                <div class="ah-home__title">{{ t.meta.label }}</div>
-                <div class="ah-home__desc">{{ t.meta.desc }}</div>
+                <div class="ah-home__body">
+                  <div class="ah-home__title">{{ t.meta.label }}</div>
+                  <div class="ah-home__desc">{{ t.meta.desc }}</div>
+                </div>
               </div>
-            </div>
-          </el-card>
-        </RouterLink>
-      </el-col>
-    </el-row>
+            </el-card>
+          </RouterLink>
+        </el-col>
+      </el-row>
+    </div>
   </el-scrollbar>
 </template>
 
@@ -39,8 +41,20 @@ const tools = router.options.routes.filter((r) => r.meta?.label)
   height: 100%;
 }
 
+/* 兜底：首页这一屏不该有横向滚动，EP 的自绘横条直接关掉 */
+.ah-home__scroll :deep(.el-scrollbar__bar.is-horizontal) {
+  display: none;
+}
+
+/* 内边距和 gutter 必须分成两层。
+   el-row 带 :gutter 时 EP 会加 margin-left/right: -6px，如果同一个盒子上再有
+   12px 内边距，边框盒会变成「容器宽 + 12px」，右边多出 6px —— 就是那条能左右拖的滚动条。
+   所以这一层只放内边距，负边距留给里面的 el-row。 */
 .ah-home {
   padding: 12px;
+}
+
+.ah-home__row {
   row-gap: 12px;
 }
 
