@@ -286,14 +286,19 @@ https://grilled-tiger-fish-lw.github.io/genshin-guide/shared/image-dict.js
 - `Field` 组件没有前后缀插槽，搜索框是内联写的，将来可抽成共用
 - 两个编辑器目前只能靠浏览器后退离开，可加一个「返回工具页」按钮
 
-### 站点图标（2026-11-29）
+## 七、经验（踩过的坑，不按时间排）
+
+> 下面是「下次别再踩」的结论，不分批次、不标时间；新的经验直接追加到对应题目下。
+> 按时间归档的历史只在 `CHANGELOG.md` 里，两边的职责别混。
+
+### 站点图标
 
 - 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
 - **网页图标优先 ico**：`<link rel="icon" href="./icons/favicon.ico" sizes="any" />`。PNG **不再当 `rel="icon"`** —— 它只作原图留存，外加 `apple-touch-icon`（iOS 不读 `.ico`，「添加到主屏幕」只能靠 PNG 那一份）。
 - 图标文件本身**只能在网页端上传**（清单式 Action 不能新建文件），清单里只负责改 link 和自检。
 - `ElMessageBox` 的按钮间距同理：`.el-button + .el-button { margin-left: 0 }` 把 EP 的默认间距归零了，凡是「没有 gap 的容器」都得自己补 `.el-message-box__btns { display:flex; gap:12px }`。
 
-### 清单与工作区（死规定，2026-11-29 定）
+### 清单与工作区（死规定）
 
 - **清单只改一处**：永远直接编辑 `<仓库>/reorg-list.txt`，**不在工作区新建清单副本、不建 `lists/` 之类的目录**。预演可以 `cp` 到 `/tmp`，跑完即弃。
 - **清单不进回复正文**：长内容一律落盘到仓库那份清单里，回复只说改了什么、要跑什么。
