@@ -430,7 +430,9 @@ async function onImportImage(e) {
     /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
     const list = charDescNames.value.slice()
     const res = await recognizeCharacters(file, list, (p) => {
-      if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
+      /* 先头像比对（快），拿不准的才走 OCR */
+      if (p.stage === 'match') importProgress.value = Math.min(0.6, p.value * 0.6)
+      else if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.6 + p.value * 0.35)
     })
     if (!res.names.length) {
       ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
@@ -864,7 +866,7 @@ onMounted(async () => {
     <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
       <div class="grid gap-3">
         <el-text size="small" class="ah-text-muted ah-text-block">
-          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
+          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。按头像比对，认不准的才读名字；全程在本机完成，图片不会上传。
         </el-text>
         <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
         <el-button type="primary" :loading="importing" @click="importInput?.click()">
