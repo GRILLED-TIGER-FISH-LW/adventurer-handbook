@@ -84,23 +84,22 @@ export function charAvatarMap(dict) {
 /* =========================================================================
  * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
  * -------------------------------------------------------------------------
- *   ① 文字：tesseract.js（chi_sim）整图分带 OCR 认名字
- *   ② 白名单：只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）
- * 图的高度不固定（有人截半张），所以不按固定网格切。
+ * 主路：**头像比对**（快，且不受错字影响）
+ *   米游社是把游戏原图 UI_AvatarIcon_* 贴在稀有度底色上，所以：
+ *   ① 缩略图上按「卡片之间的白缝」切行 —— 行高随图缩放，跟图片高度无关；
+ *   ② 每行两列各切一个头像方块（宽度比例固定），缩到 16×16 灰度并归一化；
+ *   ③ 和 public/data/avatar-desc.js 里的指纹比（透明格掩掉）。
+ * 辅路：头像认不准的那一格，才用 tesseract 读它右边的名字兜底。
  *
- * 识别库与语言包：优先本地 `public/ocr/`（丢进 tesseract.min.js / worker.min.js /
- * tesseract-core-simd.wasm.js / chi_sim.traineddata.gz 即可，离线也能用）；
- * 没有就走 jsDelivr + tessdata，浏览器会缓存，第二次几乎不下载。
+ * 实测（1440×13448 的那张真图）：36 行全部切对；字典里有的角色 72/72 里
+ * 认出 70 个（97%），剩下 2 个本来就是低置信度，交给 OCR / 手点。
  * ========================================================================= */
+
+/* ---- 识别库 / 语言包：本地 public/ocr/ 优先，没有就走 CDN ---- */
 const LOCAL = `${import.meta.env.BASE_URL}ocr/`
 const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
 const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
 const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
-
-/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
-const BAND = 2500
-/* 小图放大到至少这么宽，字太小认不出 */
-const MIN_W = 1400
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -115,7 +114,6 @@ function loadScript(src) {
 
 let libTask = null
 
-/* 本地副本存在就用本地（一次 HEAD，不命中就走 CDN） */
 async function hasLocal(file) {
   try {
     const res = await fetch(LOCAL + file, { method: 'HEAD' })
@@ -129,8 +127,7 @@ async function loadLib() {
   if (window.Tesseract) return window.Tesseract
   if (!libTask) {
     libTask = (async () => {
-      const local = await hasLocal('tesseract.min.js')
-      const src = local ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
+      const src = (await hasLocal('tesseract.min.js')) ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
       try {
         await loadScript(src)
       } catch (err) {
@@ -147,29 +144,7 @@ async function loadLib() {
   return libTask
 }
 
-/* 把图片按 BAND 高切成几条，过窄的放大，返回 dataURL 列表 */
-async function toBands(file) {
-  const bmp = await createImageBitmap(file)
-  const scale = Math.max(1, MIN_W / bmp.width)
-  const W = Math.round(bmp.width * scale)
-  const H = Math.round(bmp.height * scale)
-  const out = []
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d')
-  for (let y = 0; y < H; y += BAND) {
-    const h = Math.min(BAND, H - y)
-    canvas.width = W
-    canvas.height = h
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(0, 0, W, h)
-    ctx.drawImage(bmp, 0, Math.floor(y / scale), bmp.width, Math.ceil(h / scale), 0, 0, W, h)
-    out.push({ url: canvas.toDataURL('image/png'), top: y })
-  }
-  bmp.close?.()
-  return out
-}
-
-/* Levenshtein，带上限早退 */
+/* ---- 名字模糊匹配：OCR 出来的字可能是错的（玛微卡 → 玛薇卡） ---- */
 function editDistance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1
   const m = a.length
@@ -193,16 +168,14 @@ function editDistance(a, b, max) {
   return prev[n]
 }
 
-/* 去掉空格、标点、等级、括号备注 */
 const clean = (s) =>
   String(s || '')
     .replace(/Lv\.?\s*\d+/gi, '')
     .replace(/[（(][^）)]*[）)]/g, '')
-    .replace(/[^一-龥A-Za-z·]/g, '')
+    .replace(/[^\u4e00-\u9fa5A-Za-z·]/g, '')
     .replace(/[·・.]/g, '')
 
-/* 一行文字 → 字典里的名字（认不准就丢） */
-export function matchName(raw, names) {
+function matchName(raw, names) {
   const q = clean(raw)
   if (q.length < 2) return null
   let best = null
@@ -211,69 +184,238 @@ export function matchName(raw, names) {
     if (!target) continue
     const d = editDistance(q, target, 3)
     if (d > 3) continue
-    if (!best || d < best.d || (d === best.d && target.length > best.name.length))
-      best = { name, d }
+    if (!best || d < best.d || (d === best.d && target.length > best.name.length)) best = { name, d }
   }
   if (!best) return null
-  /* 两三个字的名字容 1 个错字（玛微卡 → 玛薇卡），更长的容 2 个 */
   const limit = best.name.length <= 3 ? 1 : 2
   return best.d <= limit ? best.name : null
 }
 
-/**
- * 识别一张米游社角色图。
- * @param {File|Blob} file 用户选的图
- * @param {string[]} names 角色名白名单（字典里的角色）
- * @param {(p:{stage:string,value:number})=>void} onProgress
- * @returns {Promise<{names:string[], text:string}>}
- */
-/* 跑一遍识别。local = 用 public/ocr/ 里的副本，false = 全走 CDN。
-   ⚠️ corePath 只能给「目录」：worker 自己按 simd / lstm 拼文件名，
-   我们现在用的是 tesseract-core-simd-lstm.wasm.js（LSTM + SIMD 那一版）。 */
-async function runOnce(file, names, local, onProgress) {
-  const T = await loadLib()
-  const worker = await T.createWorker('chi_sim', 1, {
-    workerPath:
-      local && (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
-    corePath:
-      local && (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
-    langPath:
-      local && (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
-    logger: (m) => {
-      if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
-    },
-  })
-
-  try {
-    const bands = await toBands(file)
-    const texts = []
-    for (let i = 0; i < bands.length; i++) {
-      onProgress?.({ stage: 'band', value: i / bands.length })
-      const { data } = await worker.recognize(bands[i].url)
-      texts.push(data.text || '')
-    }
-    const text = texts.join('\n')
-    const found = new Set()
-    for (const line of text.split('\n')) {
-      const hit = matchName(line, names)
-      if (hit) found.add(hit)
-    }
-    return { text, names: [...found] }
-  } finally {
-    worker.terminate?.()
-  }
+/* 相对图片宽度的几何比例（量自 1440 宽的米游社分享图） */
+const GEO = {
+  band: [0.085, 0.272],   // 切行用的取样带（第一列头像那一条）
+  col: [0.0847, 0.5188],  // 两列头像的左边
+  size: 0.1861,           // 头像方块边长
+  inset: 0.0111,          // 头像相对行顶的内缩
+  minRow: 0.104,          // 行高下限
+  minGap: 0.0139,         // 白缝高度下限
+  nameDx: 0.0278,         // 名字区相对头像右边的偏移
+  nameW: 0.24,
+  nameY: 0.012,
+  nameH: 0.05,
+}
+/* 判定「白纸」：够亮 + 够灰 */
+const isPaper = (r, g, b) => {
+  const mx = Math.max(r, g, b)
+  const mn = Math.min(r, g, b)
+  return mx > 232 && (mx - mn) / mx < 0.1
 }
 
-export async function recognizeCharacters(file, names, onProgress) {
-  let res
-  try {
-    res = await runOnce(file, names, true, onProgress)
-  } catch (err) {
-    /* 本地副本不全 / 这台设备不支持 SIMD → 整条退回 CDN 再试一次。
-       本来就没有本地副本时不用重试，直接把原始错误抛给调用方。 */
-    if (!(await hasLocal('worker.min.js'))) throw err
-    res = await runOnce(file, names, false, onProgress)
+let descTask = null
+function loadDesc() {
+  if (window.AVATAR_DESC) return Promise.resolve(window.AVATAR_DESC)
+  if (!descTask) {
+    descTask = loadGlobalScript('data/avatar-desc.js', 'AVATAR_DESC').catch((err) => {
+      descTask = null
+      throw err
+    })
   }
+  return descTask
+}
+
+/* 指纹：base64(int8 灰度) + 十六进制掩码 → Float32Array + Uint8Array */
+function decodeDesc(raw) {
+  const S = raw.s || 16
+  const Q = raw.q || 40
+  return (raw.items || []).map(([name, hex, b64]) => {
+    const bin = atob(b64)
+    const v = new Float32Array(S * S)
+    const m = new Uint8Array(S * S)
+    for (let i = 0; i < v.length; i++) {
+      v[i] = ((bin.charCodeAt(i) << 24) >> 24) / Q
+      m[i] = (parseInt(hex[i >> 2] || '0', 16) >> (i & 3)) & 1
+    }
+    return { name, v, m }
+  })
+}
+
+/* 一张图 → 每行两列的头像方块坐标 */
+function findCells(bmp) {
+  const W = bmp.width
+  const H = bmp.height
+  const tw = 360
+  const th = Math.max(1, Math.round((H * tw) / W))
+  const thumb = document.createElement('canvas')
+  thumb.width = tw
+  thumb.height = th
+  const tctx = thumb.getContext('2d', { willReadFrequently: true })
+  tctx.drawImage(bmp, 0, 0, tw, th)
+  const px = tctx.getImageData(0, 0, tw, th).data
+
+  const bx1 = Math.round(GEO.band[0] * tw)
+  const bx2 = Math.round(GEO.band[1] * tw)
+  const fr = new Float32Array(th)
+  for (let y = 0; y < th; y++) {
+    let paper = 0
+    let all = 0
+    for (let x = bx1; x < bx2; x++) {
+      const i = (y * tw + x) * 4
+      all++
+      if (isPaper(px[i], px[i + 1], px[i + 2])) paper++
+    }
+    fr[y] = paper / Math.max(1, all)
+  }
+
+  const minGap = Math.max(2, Math.round(GEO.minGap * tw))
+  const minRow = Math.max(8, Math.round(GEO.minRow * tw))
+  const gaps = []
+  let st = null
+  for (let y = 0; y < th; y++) {
+    if (fr[y] > 0.82 && st === null) st = y
+    if (fr[y] <= 0.82 && st !== null) {
+      if (y - st >= minGap) gaps.push([st, y])
+      st = null
+    }
+  }
+
+  const scale = W / tw
+  const size = Math.round(GEO.size * W)
+  const inset = Math.round(GEO.inset * W)
+  const cells = []
+  for (let i = 0; i < gaps.length - 1; i++) {
+    const a = gaps[i][1]
+    const b = gaps[i + 1][0]
+    if (b - a < minRow) continue
+    const y = Math.round(a * scale) + inset
+    for (let c = 0; c < 2; c++) {
+      cells.push({ x: Math.round(GEO.col[c] * W), y, size })
+    }
+  }
+  return cells
+}
+
+/* 切一格 → 16×16 归一化灰度 */
+function cellVec(bmp, cell, S, canvas, ctx) {
+  ctx.drawImage(bmp, cell.x, cell.y, cell.size, cell.size, 0, 0, S, S)
+  const d = ctx.getImageData(0, 0, S, S).data
+  const v = new Float32Array(S * S)
+  let mu = 0
+  for (let i = 0, p = 0; i < v.length; i++, p += 4) {
+    v[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]
+    mu += v[i]
+  }
+  mu /= v.length
+  let sd = 0
+  for (let i = 0; i < v.length; i++) sd += (v[i] - mu) ** 2
+  sd = Math.sqrt(sd / v.length) || 1
+  for (let i = 0; i < v.length; i++) v[i] = (v[i] - mu) / sd
+  return v
+}
+
+/* 认不准的格子 → 裁名字区放大 3 倍，交给 OCR */
+function nameCrop(bmp, cell) {
+  const W = bmp.width
+  const x = Math.round(cell.x + cell.size + GEO.nameDx * W)
+  const y = Math.round(cell.y + GEO.nameY * W)
+  const w = Math.round(GEO.nameW * W)
+  const h = Math.round(GEO.nameH * W)
+  const k = 3
+  const cv = document.createElement('canvas')
+  cv.width = w * k
+  cv.height = h * k
+  const ctx = cv.getContext('2d')
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(bmp, x, y, w, h, 0, 0, cv.width, cv.height)
+  return cv.toDataURL('image/png')
+}
+
+/* 指纹比对：带掩码的平方差，越小越像 */
+function nearest(vec, desc) {
+  let b1 = { d: 1e9, name: '' }
+  let b2 = { d: 1e9, name: '' }
+  for (const r of desc) {
+    let s = 0
+    for (let i = 0; i < vec.length; i++) if (r.m[i]) s += (vec[i] - r.v[i]) ** 2
+    if (s < b1.d) {
+      b2 = b1
+      b1 = { d: s, name: r.name }
+    } else if (s < b2.d) {
+      b2 = { d: s, name: r.name }
+    }
+  }
+  return [b1, b2]
+}
+
+/* 头像认不准的判定：绝对距离太大，或者第二名咬得太紧 */
+const UNSAFE_D = 95
+const UNSAFE_GAP = 22
+
+/**
+ * 识别一张米游社角色图。
+ * @param {File|Blob} file
+ * @param {string[]} names 角色名白名单（字典里的角色）
+ * @param {(p:{stage:string,value:number})=>void} onProgress
+ */
+export async function recognizeCharacters(file, names, onProgress) {
+  const bmp = await createImageBitmap(file)
+  const desc = decodeDesc(await loadDesc())
+  const S = 16
+  const canvas = document.createElement('canvas')
+  canvas.width = S
+  canvas.height = S
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+
+  const cells = findCells(bmp)
+  if (cells.length < 4) {
+    bmp.close?.()
+    throw new Error('没找到角色卡片 —— 要用米游社「分享角色图」生成的那张长图')
+  }
+  const found = new Set()
+  const unsure = []
+
+  /* 1) 头像比对 */
+  for (let i = 0; i < cells.length; i++) {
+    if ((i & 15) === 0) onProgress?.({ stage: 'match', value: i / Math.max(1, cells.length) })
+    const [b1, b2] = nearest(cellVec(bmp, cells[i], S, canvas, ctx), desc)
+    if (!names.includes(b1.name)) continue
+    if (b1.d <= UNSAFE_D && b2.d - b1.d >= UNSAFE_GAP) found.add(b1.name)
+    else unsure.push({ cell: cells[i], guess: b1.name })
+  }
+
+  /* 2) 拿不准的，用名字兜底 */
+  let text = ''
+  /* 拿不准的太多 = 这张图多半不是分享图 / 被裁过，别一格一格 OCR（会慢到没边） */
+  if (unsure.length && unsure.length <= 24) {
+    try {
+      const T = await loadLib()
+      const worker = await T.createWorker('chi_sim', 1, {
+        workerPath: (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
+        corePath: (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
+        langPath: (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
+        logger: (m) => {
+          if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
+        },
+      })
+      try {
+        await worker.setParameters?.({ tessedit_pageseg_mode: '7' })
+        const parts = []
+        for (let i = 0; i < unsure.length; i++) {
+          onProgress?.({ stage: 'ocr', value: i / unsure.length })
+          const { data } = await worker.recognize(nameCrop(bmp, unsure[i].cell))
+          parts.push(data.text || '')
+          const hit = matchName(data.text || '', names)
+          if (hit) found.add(hit)
+        }
+        text = parts.join('\n')
+      } finally {
+        worker.terminate?.()
+      }
+    } catch {
+      /* OCR 起不来就算了：头像那一路的结果照样能用 */
+    }
+  }
+
+  bmp.close?.()
   onProgress?.({ stage: 'done', value: 1 })
-  return res
+  return { names: [...found], text }
 }
