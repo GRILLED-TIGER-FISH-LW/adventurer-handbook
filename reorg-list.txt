@@ -1,231 +1,30 @@
-# 清单文件：给 .github/workflows/reorg.yml 读的。四段，每段开头一行 == 段名 ==。
-#   MOVES / EDITS / DELETES / CHECKS
-#   （本仓库的 reorg.yml 还是四段旧版；这批不新建文件，合并之后再单独把它升到五段）
+# 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
+#   MOVES / EDITS / NEWS / DELETES / CHECKS
 #
-# 清单名（workflow 里的 batch）：char-import   → 分支 reorg-char-import
-# 基准：main @ 3abfce1
+# 清单名（workflow 里的 batch）：import-fix   → 分支 reorg-import-fix
+# 基准：main @ 54d7edc（char-import 和 OCR 资源都已经合进去了）
 #
-# 一、两个子功能的角色头像为什么全空（真原因）
-#     字典 2026-12-07 起把角色的**键**从「代号」改成了「中文名」，代号挪进 `item.key`。
-#     游逸旅闻 / 赠礼套装（连两个编辑器，一共 4 处）还在拿**键**当代号拼地址：
-#       cfg.prefix + 键 + ext  →  …/avataricon/UI_AvatarIcon_安柏.webp  →  404
-#     实测：中文名 404（13 字节）、UI_AvatarIcon_Ambor.webp 200（14 KB）。
-#     → useData.js 新增 charAvatarUrl / charAvatarMap，4 处全改走它；
-#       顺带支持 alt: true（夏洛蒂要走 yatta）与条目自带 url。
+# 一、导入按钮挪到搜索框右边（同一行、同高）
+#     原来是 size="small" + w-full 单独一行，按钮只有 24px 高，跟 32px 的输入框对不齐。
+#     → 包一层 flex：输入框 flex-1，按钮默认 size（32px）+ shrink-0，文字缩成「导入角色图」。
 #
-# 二、赠礼套装：从米游社角色图导入「我拥有的角色」
-#     useData.js 新增 recognizeCharacters / matchName：
-#       ① tesseract.js（chi_sim）整图分带 OCR 认名字（图多高都行，不按固定网格切）；
-#       ② 只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）；
-#       ③ 弹窗列出「头像 + 名字」，可点掉，两个按钮：合并到已有 / 替换全部。
-#     识别库与语言包：先找本地 public/ocr/，没有就走 CDN（浏览器会缓存）。
-#     public/ocr/ 里的四个文件由另一次性的 workflow 拉 —— reorg 的 NEWS 只能建文本文件。
-#     黑名单：EXCLUDED 从 /^旅行者/ 扩成 /^(旅行者|奇偶)/（旅行者一家 + 奇偶·女性/男性）。
-#     阿罗夏、安娜丝塔夏这类暂时没有套装的照常勾上 —— 只是匹配不到套装。
+# 二、导入报错（你截图那个 NetworkError）
+#     真原因：tesseract.js 的 worker **自己拼** core 文件名 ——
+#       带 SIMD + LSTM 时找的是 tesseract-core-simd-lstm.wasm.js
+#     而 fetch-ocr 那步下的是 tesseract-core-simd.wasm.js（没 -lstm 后缀），
+#     于是 worker importScripts 404 → NetworkError → 整个页面被错误页接管。
+#     修法：① 把仓库里那个文件**改名**成它要找的名字（MOVES，二进制不用重下，内容就是完整引擎，
+#              LSTM 也能跑）；② 代码里 corePath 的检查名跟着改；
+#           ③ 再加一层兜底：本地副本不全 / 设备不支持 SIMD 时，整条识别自动退回 CDN 重试一次。
 #
-# 三、顺手把 base 做成可切换（为 EdgeOne 根路径准备，和主仓库同一套写法）
-#     base: process.env.SITE_BASE || '/adventurer-handbook/'
-#
-# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 char-import → compare → Merge。
+# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 import-fix → compare → Merge。
 
 == MOVES ==
+public/ocr/tesseract-core-simd.wasm.js -> public/ocr/tesseract-core-simd-lstm.wasm.js
 
 == EDITS ==
 ### src/composables/useData.js
 <<<<
-export const loadTalesData = () => loadGlobalScript('data/tales.js', 'TRAVELERS_TALES')
-export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
->>>>
-<<<<
-export const loadTalesData = () => loadGlobalScript('data/tales.js', 'TRAVELERS_TALES')
-export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
-
-
-/* =========================================================================
- * 图片字典 → 角色头像地址
- * -------------------------------------------------------------------------
- * 字典的形状（genshin-guide 的 public/shared/image-dict.js）：
- *
- *   characters: {
- *     "安柏": { name: "安柏", key: "Ambor", star: 4, order: 2, ... }
- *     ^键是中文名                     ^代号在条目的 key 里
- *   }
- *
- * ⚠️ 2026-12-07 起，角色的**键**从「代号」改成了「中文名」，代号挪进 `item.key`。
- * 以前是 `cfg.prefix + 键 + ext`，改完之后就拼成
- *   …/avataricon/UI_AvatarIcon_安柏.webp  → 404
- * 于是游逸旅闻 / 赠礼套装两个页面的角色头像全空。取图一律走下面这个函数。
- *
- * 取值优先级：条目自带 url →（item.alt ? 备用源 : 主源）的 prefix + key + ext
- * 旅行者一家（order === 1）由调用方过滤。
- * ========================================================================= */
-export function charAvatarUrl(item, cfg) {
-  if (!item) return ''
-  if (item.url) return item.url
-  const code = item.key || ''
-  if (!code) return ''
-  const src = item.alt && cfg?.alt ? cfg.alt : cfg
-  if (!src?.prefix) return ''
-  return src.prefix + code + (src.ext || '')
-}
-
-/* 一次遍历拿全表：名字 → 头像地址。order === 1 的是旅行者一家，跳过。 */
-export function charAvatarMap(dict) {
-  const cfg = dict?.config?.characters
-  const out = new Map()
-  for (const item of Object.values(dict?.characters || {})) {
-    if (!item?.name || item.order === 1) continue
-    const url = charAvatarUrl(item, cfg)
-    if (url) out.set(item.name, url)
-  }
-  return out
-}
-
-
-/* =========================================================================
- * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
- * -------------------------------------------------------------------------
- *   ① 文字：tesseract.js（chi_sim）整图分带 OCR 认名字
- *   ② 白名单：只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）
- * 图的高度不固定（有人截半张），所以不按固定网格切。
- *
- * 识别库与语言包：优先本地 `public/ocr/`（丢进 tesseract.min.js / worker.min.js /
- * tesseract-core-simd.wasm.js / chi_sim.traineddata.gz 即可，离线也能用）；
- * 没有就走 jsDelivr + tessdata，浏览器会缓存，第二次几乎不下载。
- * ========================================================================= */
-const LOCAL = `${import.meta.env.BASE_URL}ocr/`
-const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
-const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
-const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
-
-/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
-const BAND = 2500
-/* 小图放大到至少这么宽，字太小认不出 */
-const MIN_W = 1400
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const el = document.createElement('script')
-    el.src = src
-    el.async = true
-    el.onload = resolve
-    el.onerror = () => reject(new Error('加载失败：' + src))
-    document.head.appendChild(el)
-  })
-}
-
-let libTask = null
-
-/* 本地副本存在就用本地（一次 HEAD，不命中就走 CDN） */
-async function hasLocal(file) {
-  try {
-    const res = await fetch(LOCAL + file, { method: 'HEAD' })
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
-async function loadLib() {
-  if (window.Tesseract) return window.Tesseract
-  if (!libTask) {
-    libTask = (async () => {
-      const local = await hasLocal('tesseract.min.js')
-      const src = local ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
-      try {
-        await loadScript(src)
-      } catch (err) {
-        libTask = null
-        throw err
-      }
-      if (!window.Tesseract) {
-        libTask = null
-        throw new Error('识别库没起来（返回的不是脚本）')
-      }
-      return window.Tesseract
-    })()
-  }
-  return libTask
-}
-
-/* 把图片按 BAND 高切成几条，过窄的放大，返回 dataURL 列表 */
-async function toBands(file) {
-  const bmp = await createImageBitmap(file)
-  const scale = Math.max(1, MIN_W / bmp.width)
-  const W = Math.round(bmp.width * scale)
-  const H = Math.round(bmp.height * scale)
-  const out = []
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d')
-  for (let y = 0; y < H; y += BAND) {
-    const h = Math.min(BAND, H - y)
-    canvas.width = W
-    canvas.height = h
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(0, 0, W, h)
-    ctx.drawImage(bmp, 0, Math.floor(y / scale), bmp.width, Math.ceil(h / scale), 0, 0, W, h)
-    out.push({ url: canvas.toDataURL('image/png'), top: y })
-  }
-  bmp.close?.()
-  return out
-}
-
-/* Levenshtein，带上限早退 */
-function editDistance(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1
-  const m = a.length
-  const n = b.length
-  let prev = new Array(n + 1)
-  let cur = new Array(n + 1)
-  for (let j = 0; j <= n; j++) prev[j] = j
-  for (let i = 1; i <= m; i++) {
-    cur[0] = i
-    let min = cur[0]
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
-      if (cur[j] < min) min = cur[j]
-    }
-    if (min > max) return max + 1
-    const t = prev
-    prev = cur
-    cur = t
-  }
-  return prev[n]
-}
-
-/* 去掉空格、标点、等级、括号备注 */
-const clean = (s) =>
-  String(s || '')
-    .replace(/Lv\.?\s*\d+/gi, '')
-    .replace(/[（(][^）)]*[）)]/g, '')
-    .replace(/[^一-龥A-Za-z·]/g, '')
-    .replace(/[·・.]/g, '')
-
-/* 一行文字 → 字典里的名字（认不准就丢） */
-export function matchName(raw, names) {
-  const q = clean(raw)
-  if (q.length < 2) return null
-  let best = null
-  for (const name of names) {
-    const target = clean(name)
-    if (!target) continue
-    const d = editDistance(q, target, 3)
-    if (d > 3) continue
-    if (!best || d < best.d || (d === best.d && target.length > best.name.length))
-      best = { name, d }
-  }
-  if (!best) return null
-  /* 两三个字的名字容 1 个错字（玛微卡 → 玛薇卡），更长的容 2 个 */
-  const limit = best.name.length <= 3 ? 1 : 2
-  return best.d <= limit ? best.name : null
-}
-
-/**
- * 识别一张米游社角色图。
- * @param {File|Blob} file 用户选的图
- * @param {string[]} names 角色名白名单（字典里的角色）
- * @param {(p:{stage:string,value:number})=>void} onProgress
  * @returns {Promise<{names:string[], text:string}>}
  */
 export async function recognizeCharacters(file, names, onProgress) {
@@ -240,22 +39,41 @@ export async function recognizeCharacters(file, names, onProgress) {
     langPath: localLang ? LOCAL.replace(/\/$/, '') : CDN_LANG,
     logger: (m) => {
       if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
-    },
-  })
-
-  try {
-    const bands = await toBands(file)
-    const texts = []
-    for (let i = 0; i < bands.length; i++) {
-      onProgress?.({ stage: 'band', value: i / bands.length })
-      const { data } = await worker.recognize(bands[i].url)
-      texts.push(data.text || '')
+>>>>
+<<<<
+ * @returns {Promise<{names:string[], text:string}>}
+ */
+/* 跑一遍识别。local = 用 public/ocr/ 里的副本，false = 全走 CDN。
+   ⚠️ corePath 只能给「目录」：worker 自己按 simd / lstm 拼文件名，
+   我们现在用的是 tesseract-core-simd-lstm.wasm.js（LSTM + SIMD 那一版）。 */
+async function runOnce(file, names, local, onProgress) {
+  const T = await loadLib()
+  const worker = await T.createWorker('chi_sim', 1, {
+    workerPath:
+      local && (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
+    corePath:
+      local && (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
+    langPath:
+      local && (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
+    logger: (m) => {
+      if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
+>>>>
+### src/composables/useData.js
+<<<<
     }
     const text = texts.join('\n')
 
     const found = new Set()
     for (const line of text.split('\n')) {
-      const hit = matchName(line, names)
+>>>>
+<<<<
+    }
+    const text = texts.join('\n')
+    const found = new Set()
+    for (const line of text.split('\n')) {
+>>>>
+### src/composables/useData.js
+<<<<
       if (hit) found.add(hit)
     }
     onProgress?.({ stage: 'done', value: 1 })
@@ -265,135 +83,45 @@ export async function recognizeCharacters(file, names, onProgress) {
   }
 }
 >>>>
-### src/views/GiftSet.vue
 <<<<
-import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-<<<<
-import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript, loadGiftSetData, recognizeCharacters } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-### src/views/GiftSet.vue
-<<<<
-   字典里 order === 1 的就是它们（见下方枚举 dict.characters 那行），
-   这里按名字前缀兜底 —— 存档里可能还留着旧的「旅行者·冰」，得一并滤掉。 */
-const EXCLUDED = /^旅行者/
-
-const loading = ref(true)
->>>>
-<<<<
-   字典里 order === 1 的就是它们（见下方枚举 dict.characters 那行），
-   这里按名字前缀兜底 —— 存档里可能还留着旧的「旅行者·冰」，得一并滤掉。 */
-const EXCLUDED = /^(旅行者|奇偶)/
-
-const loading = ref(true)
->>>>
-### src/views/GiftSet.vue
-<<<<
-}
-
-onMounted(async () => {
-  try {
->>>>
-<<<<
-}
-
-/* ---------------- 米游社角色图导入 ---------------- */
-const importOpen = ref(false)
-const importInput = ref(null)
-const importing = ref(false)
-const importProgress = ref(0)
-const importResult = ref([])
-const importPicked = ref([])
-
-function openImport() {
-  importResult.value = []
-  importPicked.value = []
-  importProgress.value = 0
-  importing.value = false
-  importOpen.value = true
-}
-
-function toggleImportPick(name) {
-  const i = importPicked.value.indexOf(name)
-  if (i >= 0) importPicked.value.splice(i, 1)
-  else importPicked.value.push(name)
-}
-
-async function onImportImage(e) {
-  const file = e.target.files?.[0]
-  e.target.value = ''
-  if (!file) return
-  importing.value = true
-  importProgress.value = 0
-  try {
-    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
-    const list = charDescNames.value.slice()
-    const res = await recognizeCharacters(file, list, (p) => {
-      if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
-    })
-    if (!res.names.length) {
-      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
-      return
+      if (hit) found.add(hit)
     }
-    importResult.value = list.filter((n) => res.names.includes(n))
-    importPicked.value = importResult.value.slice()
-    ElMessage.success(`认出 ${res.names.length} 个角色`)
-  } catch (err) {
-    ElMessage.error('识别失败：' + (err?.message || '未知错误'))
+    return { text, names: [...found] }
   } finally {
-    importing.value = false
-    importProgress.value = 1
+    worker.terminate?.()
   }
 }
 
-function applyImport(mode) {
-  const picked = sanitizeOwned(importPicked.value.slice())
-  if (!picked.length) return
-  const next = mode === 'replace' ? picked : sanitizeOwned([...owned.value, ...picked])
-  owned.value = next
-  saveOwned()
-  charCollapsed.value = true
-  importOpen.value = false
-  ElMessage.success(mode === 'replace' ? `已替换为 ${picked.length} 个角色` : `已加入 ${picked.length} 个角色`)
-}
-
-onMounted(async () => {
+export async function recognizeCharacters(file, names, onProgress) {
+  let res
   try {
+    res = await runOnce(file, names, true, onProgress)
+  } catch (err) {
+    /* 本地副本不全 / 这台设备不支持 SIMD → 整条退回 CDN 再试一次。
+       本来就没有本地副本时不用重试，直接把原始错误抛给调用方。 */
+    if (!(await hasLocal('worker.min.js'))) throw err
+    res = await runOnce(file, names, false, onProgress)
+  }
+  onProgress?.({ stage: 'done', value: 1 })
+  return res
+}
 >>>>
 ### src/views/GiftSet.vue
 <<<<
-        tmp.set(item.name, { key, order: item.order ?? 9999 })
-
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg)
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
-        if (url) charAvatar.set(item.name, url)
-      }
->>>>
-<<<<
-        tmp.set(item.name, { key, order: item.order ?? 9999 })
-
-        const url = charAvatarUrl(item, cfg)
-        if (url) charAvatar.set(item.name, url)
-      }
->>>>
-### src/views/GiftSet.vue
-<<<<
-            </el-input>
-
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
-              <el-check-tag
->>>>
-<<<<
+            </template>
+            <div class="grid gap-2">
+            <el-input
+              v-model="charSearch"
+              placeholder="搜索角色"
+              aria-label="搜索角色"
+              clearable
+              class="min-w-0"
+              autocomplete="off"
+              spellcheck="false"
+            >
+              <template #prefix>
+                <el-icon><Search /></el-icon>
+              </template>
             </el-input>
 
             <el-button size="small" class="w-full" @click="openImport">
@@ -402,203 +130,43 @@ onMounted(async () => {
             </el-button>
 
             <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
-              <el-check-tag
->>>>
-### src/views/GiftSet.vue
-<<<<
-      </template>
-    </el-dialog>
-  </el-container>
-</template>
 >>>>
 <<<<
-      </template>
-    </el-dialog>
+            </template>
+            <div class="grid gap-2">
+            <div class="flex items-center gap-2">
+              <el-input
+                v-model="charSearch"
+                placeholder="搜索角色"
+                aria-label="搜索角色"
+                clearable
+                class="min-w-0 flex-1"
+                autocomplete="off"
+                spellcheck="false"
+              >
+                <template #prefix>
+                  <el-icon><Search /></el-icon>
+                </template>
+              </el-input>
 
-    <!-- 米游社角色图导入 -->
-    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
-      <div class="grid gap-3">
-        <el-text size="small" class="ah-text-muted ah-text-block">
-          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
-        </el-text>
-        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
-        <el-button type="primary" :loading="importing" @click="importInput?.click()">
-          {{ importing ? '正在识别…' : '选择图片' }}
-        </el-button>
-        <el-progress v-if="importing" :percentage="Math.round(importProgress * 100)" :stroke-width="6" />
-        <template v-if="importResult.length">
-          <el-text class="ah-text-ink font-semibold">认出 {{ importResult.length }} 个角色（点掉不要的）</el-text>
-          <div class="grid max-h-[40vh] grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2 overflow-y-auto">
-            <el-check-tag
-              v-for="name in importResult"
-              :key="name"
-              :checked="importPicked.includes(name)"
-              class="ah-gift__char"
-              :title="name"
-              @change="toggleImportPick(name)"
-            >
-              <span class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted">
-                <span aria-hidden="true">{{ name.charAt(0) }}</span>
-                <img v-if="charAvatar.get(name)" :src="charAvatar.get(name)" alt="" class="absolute inset-0 size-full object-cover" />
-              </span>
-              <span class="text-[11px]">{{ name }}</span>
-            </el-check-tag>
-          </div>
-        </template>
-      </div>
-      <template #footer>
-        <el-button @click="importOpen = false">取消</el-button>
-        <el-button :disabled="!importPicked.length" @click="applyImport('merge')">合并到已有</el-button>
-        <el-button type="primary" :disabled="!importPicked.length" @click="applyImport('replace')">替换全部</el-button>
-      </template>
-    </el-dialog>
-  </el-container>
-</template>
+              <el-button class="shrink-0" title="从米游社角色图导入" @click="openImport">
+                <el-icon class="mr-1"><Upload /></el-icon>
+                <span>导入角色图</span>
+              </el-button>
+            </div>
+
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
 >>>>
-### src/views/GiftSetEditor.vue
-<<<<
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
 
->>>>
-<<<<
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-### src/views/GiftSetEditor.vue
-<<<<
-        orderMap.set(item.name, order)
-
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg) {
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
-        }
-        if (url) avatarMap.set(item.name, url)
-      }
->>>>
-<<<<
-        orderMap.set(item.name, order)
-
-        const url = charAvatarUrl(item, cfg)
-        if (url) avatarMap.set(item.name, url)
-      }
->>>>
-### src/views/Tales.vue
-<<<<
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
-import { loadGlobalScript, loadTalesData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-<<<<
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
-import { charAvatarMap, loadGlobalScript, loadTalesData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-### src/views/Tales.vue
-<<<<
-
-function buildAvatarCache(dict) {
-  const cfg = dict?.config?.characters
-  if (!dict?.characters || !cfg) return
-  for (const key in dict.characters) {
-    const item = dict.characters[key]
-    if (!item?.name || item.order === 1) continue
-    avatarCache.set(
-      item.name,
-      item.url
-        ? item.url
-        : key.endsWith('.webp')
-          ? cfg.prefix + key
-          : cfg.prefix + key + cfg.ext,
-    )
-  }
-}
-
->>>>
-<<<<
-
-function buildAvatarCache(dict) {
-  /* 头像 = config.prefix + 条目里的代号（item.key），不是字典的键 ——
-     角色的键是中文名，拿它拼会拼出 UI_AvatarIcon_安柏.webp（404，头像全空）。
-     规则统一在 useData.js 的 charAvatarMap。 */
-  for (const [name, url] of charAvatarMap(dict)) avatarCache.set(name, url)
-}
-
->>>>
-### src/views/TalesEditor.vue
-<<<<
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-<<<<
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
->>>>
-### src/views/TalesEditor.vue
-<<<<
-        orderMap.set(item.name, item.order ?? 9999)
-
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg) {
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
-        }
-        if (url) avatarMap.set(item.name, url)
-      }
->>>>
-<<<<
-        orderMap.set(item.name, item.order ?? 9999)
-
-        const url = charAvatarUrl(item, cfg)
-        if (url) avatarMap.set(item.name, url)
-      }
->>>>
-### vite.config.js
-<<<<
-
-export default defineConfig({
-  // 唯一不能写错的东西。主仓库是 '/genshin-guide/'，这里是 '/adventurer-handbook/'
-  base: '/adventurer-handbook/',
-  plugins: [vue(), tailwindcss()],
-  build: {
->>>>
-<<<<
-
-export default defineConfig({
-  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
-     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
-     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
-  base: process.env.SITE_BASE || '/adventurer-handbook/',
-  plugins: [vue(), tailwindcss()],
-  build: {
->>>>
+== NEWS ==
 
 == DELETES ==
 
 == CHECKS ==
 node --check src/composables/useData.js
-! grep -rq 'cfg.prefix + key' src/views
-grep -qF 'export function charAvatarUrl' src/composables/useData.js
-grep -qF 'export async function recognizeCharacters' src/composables/useData.js
-grep -qF 'charAvatarUrl(item, cfg)' src/views/GiftSet.vue
-grep -qF 'charAvatarMap(dict)' src/views/Tales.vue
-grep -qF '从米游社角色图导入' src/views/GiftSet.vue
-grep -qF 'EXCLUDED = /^(旅行者|奇偶)/' src/views/GiftSet.vue
-! grep -q 'item.url ? item.url' src/views/Tales.vue
-grep -qF 'process.env.SITE_BASE' vite.config.js
+grep -qF 'tesseract-core-simd-lstm.wasm.js' src/composables/useData.js
+grep -qF 'runOnce' src/composables/useData.js
+grep -qF '导入角色图' src/views/GiftSet.vue
+grep -qF 'flex items-center gap-2' src/views/GiftSet.vue
+test -f public/ocr/tesseract-core-simd-lstm.wasm.js
+! test -f public/ocr/tesseract-core-simd.wasm.js
