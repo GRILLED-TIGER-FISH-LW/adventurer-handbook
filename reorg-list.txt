@@ -1,141 +1,604 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。四段，每段开头一行 == 段名 ==。
-# 基准：main @ c183122
-# 批次：docs-archive —— ①CHANGELOG 里 11 月的 7 条合成一条「2026 年 11 月」
-#   ②AGENTS 把带日期的经验小节收进「## 七、经验」，标题去掉时间
+#   MOVES / EDITS / DELETES / CHECKS
+#   （本仓库的 reorg.yml 还是四段旧版；这批不新建文件，合并之后再单独把它升到五段）
+#
+# 清单名（workflow 里的 batch）：char-import   → 分支 reorg-char-import
+# 基准：main @ 3abfce1
+#
+# 一、两个子功能的角色头像为什么全空（真原因）
+#     字典 2026-12-07 起把角色的**键**从「代号」改成了「中文名」，代号挪进 `item.key`。
+#     游逸旅闻 / 赠礼套装（连两个编辑器，一共 4 处）还在拿**键**当代号拼地址：
+#       cfg.prefix + 键 + ext  →  …/avataricon/UI_AvatarIcon_安柏.webp  →  404
+#     实测：中文名 404（13 字节）、UI_AvatarIcon_Ambor.webp 200（14 KB）。
+#     → useData.js 新增 charAvatarUrl / charAvatarMap，4 处全改走它；
+#       顺带支持 alt: true（夏洛蒂要走 yatta）与条目自带 url。
+#
+# 二、赠礼套装：从米游社角色图导入「我拥有的角色」
+#     useData.js 新增 recognizeCharacters / matchName：
+#       ① tesseract.js（chi_sim）整图分带 OCR 认名字（图多高都行，不按固定网格切）；
+#       ② 只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）；
+#       ③ 弹窗列出「头像 + 名字」，可点掉，两个按钮：合并到已有 / 替换全部。
+#     识别库与语言包：先找本地 public/ocr/，没有就走 CDN（浏览器会缓存）。
+#     public/ocr/ 里的四个文件由另一次性的 workflow 拉 —— reorg 的 NEWS 只能建文本文件。
+#     黑名单：EXCLUDED 从 /^旅行者/ 扩成 /^(旅行者|奇偶)/（旅行者一家 + 奇偶·女性/男性）。
+#     阿罗夏、安娜丝塔夏这类暂时没有套装的照常勾上 —— 只是匹配不到套装。
+#
+# 三、顺手把 base 做成可切换（为 EdgeOne 根路径准备，和主仓库同一套写法）
+#     base: process.env.SITE_BASE || '/adventurer-handbook/'
+#
+# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 char-import → compare → Merge。
 
 == MOVES ==
 
 == EDITS ==
-### CHANGELOG.md
+### src/composables/useData.js
 <<<<
-**归档规则**（随时间自动粗化，避免文件无限膨胀）：
+export const loadTalesData = () => loadGlobalScript('data/tales.js', 'TRAVELERS_TALES')
+export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
+>>>>
+<<<<
+export const loadTalesData = () => loadGlobalScript('data/tales.js', 'TRAVELERS_TALES')
+export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
 
-| 范围 | 粒度 |
-|---|---|
-| 当前月份 | 按天，一天一条 |
-| 之前的月份 | 合并成一条「月记录」 |
-| 之前的年份 | 合并成一条「年记录」 |
-| 更早 | 以此类推 |
 
-> 当前是 2026 年 11 月，所以 11 月按天记；**11 月一结束，这些条目就会合并成一条「2026 年 11 月」**。10 月及更早已按此规则压缩完毕。
+/* =========================================================================
+ * 图片字典 → 角色头像地址
+ * -------------------------------------------------------------------------
+ * 字典的形状（genshin-guide 的 public/shared/image-dict.js）：
+ *
+ *   characters: {
+ *     "安柏": { name: "安柏", key: "Ambor", star: 4, order: 2, ... }
+ *     ^键是中文名                     ^代号在条目的 key 里
+ *   }
+ *
+ * ⚠️ 2026-12-07 起，角色的**键**从「代号」改成了「中文名」，代号挪进 `item.key`。
+ * 以前是 `cfg.prefix + 键 + ext`，改完之后就拼成
+ *   …/avataricon/UI_AvatarIcon_安柏.webp  → 404
+ * 于是游逸旅闻 / 赠礼套装两个页面的角色头像全空。取图一律走下面这个函数。
+ *
+ * 取值优先级：条目自带 url →（item.alt ? 备用源 : 主源）的 prefix + key + ext
+ * 旅行者一家（order === 1）由调用方过滤。
+ * ========================================================================= */
+export function charAvatarUrl(item, cfg) {
+  if (!item) return ''
+  if (item.url) return item.url
+  const code = item.key || ''
+  if (!code) return ''
+  const src = item.alt && cfg?.alt ? cfg.alt : cfg
+  if (!src?.prefix) return ''
+  return src.prefix + code + (src.ext || '')
+}
+
+/* 一次遍历拿全表：名字 → 头像地址。order === 1 的是旅行者一家，跳过。 */
+export function charAvatarMap(dict) {
+  const cfg = dict?.config?.characters
+  const out = new Map()
+  for (const item of Object.values(dict?.characters || {})) {
+    if (!item?.name || item.order === 1) continue
+    const url = charAvatarUrl(item, cfg)
+    if (url) out.set(item.name, url)
+  }
+  return out
+}
+
+
+/* =========================================================================
+ * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
+ * -------------------------------------------------------------------------
+ *   ① 文字：tesseract.js（chi_sim）整图分带 OCR 认名字
+ *   ② 白名单：只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）
+ * 图的高度不固定（有人截半张），所以不按固定网格切。
+ *
+ * 识别库与语言包：优先本地 `public/ocr/`（丢进 tesseract.min.js / worker.min.js /
+ * tesseract-core-simd.wasm.js / chi_sim.traineddata.gz 即可，离线也能用）；
+ * 没有就走 jsDelivr + tessdata，浏览器会缓存，第二次几乎不下载。
+ * ========================================================================= */
+const LOCAL = `${import.meta.env.BASE_URL}ocr/`
+const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
+const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
+const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
+
+/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
+const BAND = 2500
+/* 小图放大到至少这么宽，字太小认不出 */
+const MIN_W = 1400
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script')
+    el.src = src
+    el.async = true
+    el.onload = resolve
+    el.onerror = () => reject(new Error('加载失败：' + src))
+    document.head.appendChild(el)
+  })
+}
+
+let libTask = null
+
+/* 本地副本存在就用本地（一次 HEAD，不命中就走 CDN） */
+async function hasLocal(file) {
+  try {
+    const res = await fetch(LOCAL + file, { method: 'HEAD' })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function loadLib() {
+  if (window.Tesseract) return window.Tesseract
+  if (!libTask) {
+    libTask = (async () => {
+      const local = await hasLocal('tesseract.min.js')
+      const src = local ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
+      try {
+        await loadScript(src)
+      } catch (err) {
+        libTask = null
+        throw err
+      }
+      if (!window.Tesseract) {
+        libTask = null
+        throw new Error('识别库没起来（返回的不是脚本）')
+      }
+      return window.Tesseract
+    })()
+  }
+  return libTask
+}
+
+/* 把图片按 BAND 高切成几条，过窄的放大，返回 dataURL 列表 */
+async function toBands(file) {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.max(1, MIN_W / bmp.width)
+  const W = Math.round(bmp.width * scale)
+  const H = Math.round(bmp.height * scale)
+  const out = []
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  for (let y = 0; y < H; y += BAND) {
+    const h = Math.min(BAND, H - y)
+    canvas.width = W
+    canvas.height = h
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, W, h)
+    ctx.drawImage(bmp, 0, Math.floor(y / scale), bmp.width, Math.ceil(h / scale), 0, 0, W, h)
+    out.push({ url: canvas.toDataURL('image/png'), top: y })
+  }
+  bmp.close?.()
+  return out
+}
+
+/* Levenshtein，带上限早退 */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  const m = a.length
+  const n = b.length
+  let prev = new Array(n + 1)
+  let cur = new Array(n + 1)
+  for (let j = 0; j <= n; j++) prev[j] = j
+  for (let i = 1; i <= m; i++) {
+    cur[0] = i
+    let min = cur[0]
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+      if (cur[j] < min) min = cur[j]
+    }
+    if (min > max) return max + 1
+    const t = prev
+    prev = cur
+    cur = t
+  }
+  return prev[n]
+}
+
+/* 去掉空格、标点、等级、括号备注 */
+const clean = (s) =>
+  String(s || '')
+    .replace(/Lv\.?\s*\d+/gi, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[^一-龥A-Za-z·]/g, '')
+    .replace(/[·・.]/g, '')
+
+/* 一行文字 → 字典里的名字（认不准就丢） */
+export function matchName(raw, names) {
+  const q = clean(raw)
+  if (q.length < 2) return null
+  let best = null
+  for (const name of names) {
+    const target = clean(name)
+    if (!target) continue
+    const d = editDistance(q, target, 3)
+    if (d > 3) continue
+    if (!best || d < best.d || (d === best.d && target.length > best.name.length))
+      best = { name, d }
+  }
+  if (!best) return null
+  /* 两三个字的名字容 1 个错字（玛微卡 → 玛薇卡），更长的容 2 个 */
+  const limit = best.name.length <= 3 ? 1 : 2
+  return best.d <= limit ? best.name : null
+}
+
+/**
+ * 识别一张米游社角色图。
+ * @param {File|Blob} file 用户选的图
+ * @param {string[]} names 角色名白名单（字典里的角色）
+ * @param {(p:{stage:string,value:number})=>void} onProgress
+ * @returns {Promise<{names:string[], text:string}>}
+ */
+export async function recognizeCharacters(file, names, onProgress) {
+  const T = await loadLib()
+  const localWorker = await hasLocal('worker.min.js')
+  const localCore = await hasLocal('tesseract-core-simd.wasm.js')
+  const localLang = await hasLocal('chi_sim.traineddata.gz')
+
+  const worker = await T.createWorker('chi_sim', 1, {
+    workerPath: localWorker ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
+    corePath: localCore ? LOCAL : CDN_CORE,
+    langPath: localLang ? LOCAL.replace(/\/$/, '') : CDN_LANG,
+    logger: (m) => {
+      if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
+    },
+  })
+
+  try {
+    const bands = await toBands(file)
+    const texts = []
+    for (let i = 0; i < bands.length; i++) {
+      onProgress?.({ stage: 'band', value: i / bands.length })
+      const { data } = await worker.recognize(bands[i].url)
+      texts.push(data.text || '')
+    }
+    const text = texts.join('\n')
+
+    const found = new Set()
+    for (const line of text.split('\n')) {
+      const hit = matchName(line, names)
+      if (hit) found.add(hit)
+    }
+    onProgress?.({ stage: 'done', value: 1 })
+    return { names: [...found], text }
+  } finally {
+    worker.terminate?.()
+  }
+}
+>>>>
+### src/views/GiftSet.vue
+<<<<
+import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
 
 >>>>
 <<<<
-**归档规则**（随时间自动粗化，避免文件无限膨胀）：
-
-| 范围 | 粒度 |
-|---|---|
-| 当前月份 | 按天，一天一条；同一天多次改动合并进同一条的「经过 / 结果」，不再另起"补充"段 |
-| 今年之前的月份 | 每个月合并成一条「YYYY 年 M 月」 |
-| 往年 | 每年合并成一条「YYYY 年」 |
-
-> 当前是 2026 年 12 月，所以 12 月按天记；11 月及更早的月份已经按月合并。
+import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript, loadGiftSetData, recognizeCharacters } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
 
 >>>>
-### CHANGELOG.md
+### src/views/GiftSet.vue
 <<<<
-### 2026-11-29 · 站点图标接上 + 确认弹窗按钮补间距
+   字典里 order === 1 的就是它们（见下方枚举 dict.characters 那行），
+   这里按名字前缀兜底 —— 存档里可能还留着旧的「旅行者·冰」，得一并滤掉。 */
+const EXCLUDED = /^旅行者/
 
-- **起因**：浏览器标签页 / 添加到桌面一直显示默认图标。查下来 `index.html` 写的是 `href="/favicon.ico"`（绝对路径），而站点部署在 `/adventurer-handbook/` 子路径下，会去域名根找，必然 404；而且 `public/` 里根本没有那个文件。另外确认弹窗底部「取消 / 确认」两个按钮贴在一起 —— 全站为了把 EP 的 `+ .el-button` 12px 左边距归零，连带把弹窗这个没有 gap 的容器也清了。
-- **经过**：① 图标统一放 `public/icons/`（`favicon.ico` + `icon-512.png` 原图），link 全改 `./icons/…` 相对路径；**网页图标优先 ico**，`apple-touch-icon` 指向 PNG（iOS 不认 `.ico`）。② `app.css` 给 `.el-message-box__btns` 补回 `display:flex; justify-content:flex-end; gap:12px`。
-- **结果**：标签页与添加到桌面都有图标；确认弹窗两个按钮恢复 12px 间距。约定写进 `AGENTS.md`（图标路径一律相对、没有 gap 的容器要自己补），「清单只改一处」同时定为死规定。
-
-- **补充（同批 · 首页横向滚动条）**：首页底下一整条能左右拖。根因是 `el-row` 带 `:gutter="12"` 时 EP 会给它加 `-6px` 左右外边距，而同一个盒子上又写了 `padding: 12px` —— 边框盒 = 容器宽 + 12px，右边多出 6px。改法：内边距与 gutter 拆成两层（外层 `div` 只放 `padding`，`el-row` 只放 `row-gap`），并把 `.el-scrollbar__bar.is-horizontal` 一起关掉兜底。
-
-### 2026-11-21 · 凹陷处看得见了：暗色 `--color-sunken` 调到比卡片亮一档，分段菜单垫色与选中项拉开
-
-- **起因**：夜间模式里分段菜单的轨道、选中项、卡片 hover、已完成底色整片看不见 —— 它们都复用 `--color-sunken`，而暗色下它和 `--color-surface` 是同一个值（`#1f1e1b`）；另外 `el-segmented` 的垫色跟下面的大框融在一起，看不出分区。
-- **经过**：`--color-sunken` 的暗色值 `#1f1e1b` → `#2f2b24`（比卡片亮一档，与攻略工具集同一套）；`el-segmented` 的垫色改成「容器用卡片色 `--color-surface`、选中项反过来用 `--color-sunken`、选中文字用 `--color-ink`」，靠底色差区分。这几条变量是 EP 在组件自己的选择器上定义的，写在 `:root` 会被遮住，所以盖在 `.el-segmented` 上。
-- **结果**：夜间模式下分段菜单轨道、选中项、hover、已完成底色都看得见，分段菜单与下面的大框有明确分界；样式约定（凹陷色复用 sunken、EP 组件级变量怎么盖）写进 `AGENTS.md`。
-
-- **补充（同批 · 配色对齐官方色板）**：侧边菜单选中的那一项看着发灰，对照 Claude 官方调色板一查，令牌里不少是手调的中间色 —— 强调写的是 `#cc785c`（官方 Orange 是 `#d97757`）、凹槽 `#e8e0d2`（官方 Light Gray 是 `#e8e6dc`）、页面底 `#f5f0e8`、hover `#efe9de`、success 是亮绿 `#5db872`（官方 Green 是 `#788c5d`），官方 Blue `#6a9bcc` 干脆没有。改法：① 令牌全量对齐七色，中性色只在两个纯色之间对半混（不再手调色相），暗色 `canvas` 用 Dark、`sunken` 提到 `#302d27`；调色板没有的红 / 黄留作 `danger` / `warning`；删掉调色板外的 `accent-teal` / `accent-amber`。② **选中态定成一套**：`accent-soft` 垫色（12% → 16%，原来太淡等于灰底）+ `accent-strong` 文字 + 抽屉菜单左侧 2px `accent` 竖条，`el-menu` 的 `active-color` 同步；`el-segmented` 轨道改回 `sunken`、选中项改用 `accent-soft` + `accent-strong`。结果：全站只剩官方七色（加红 / 黄两支语义色），抽屉与分段菜单的选中项一眼能看出是橙色调选中状态。约定写进 `AGENTS.md`。
-
-- **补充（同批 · 控件跟所在的面同色）**：视频封面里「切换三个功能」的分段菜单是块灰底，和下面 `el-card` 大框（白天亮米白、夜里浅黑灰）以及「小字号 / 大字号」那组单选框都不一致；拖动条的轨道色也和文本框边框不同。改法：① `el-segmented` 的垫色改回卡片色 `--color-surface`，并补一条和卡片同样的 1px 描边（否则落在卡片上整块控件会"消失"）；选中项回到 EP 默认（`primary` 实心 + 白字），与 `el-radio-button` 完全一致，不再用自造的 `accent-soft`。② `el-slider` 的轨道改用 `--el-border-color`，与文本框 / 单选框同一条描边。③ 顺手把 `app.css` 里所有 `color-mix` 换成写死的混色值 —— 老浏览器（iOS Safari < 16.2）把它算成无效值，暗色下的 `--el-border-color` 因此整条失效，**输入框在夜间根本没有边框**，滑块轨道也跟着塌；同时修掉过期的 `--el-color-primary-rgb`（还是旧的 `204, 120, 92`，会导致 EP 里所有半透明强调色仍是旧橙）。结果：卡片里的控件和卡片同底、只靠一条描边区分，滑块轨道与输入框边框同色，暗色下输入框重新有边框。
-
-- **补充（同批 · 相邻按钮的间距）**：一排 `el-button` 的间距一大一小 —— 根因是 EP 给相邻按钮自动加了 12px 左边距，再叠上 Tailwind 的 `gap`。`app.css` 里把它归零（间距只由 `gap` 决定），弹窗底部 `.el-dialog__footer` 没有 `gap`，改成 `flex + gap: 8px`，两个按钮不会贴在一起。工具条、套装列表底部那两个并列按钮、以及各弹窗底部都因此变整齐。
-
-- **补充（同批 · 间距只留一层 + 首页卡片 3:2 + 标签瘦身）**：①抽屉里标题到菜单过去是 **32+20+8=60px** 三层间距叠出来的，压成 EP 默认的 20px 一层（去掉 header 的 32px 下边距、去掉 nav 自己的 8px 内边距，左右也用 EP 的 20px）；`TalesEditor` 里 `el-checkbox` 的 `margin-right: 8px` 与父级 `gap-2` 重复，删掉。②首页卡片改成手机端**严格 3:2**（电脑端高度固定成手机那档 118px、宽度自适应）；**行高、字号、图标、内边距都没动**，靠压文案装下 —— 标题「尘歌壶赠礼套装」→「赠礼套装」，描述统一压到 5 字（查询与记录 / 套装进度）。③编辑区标签瘦身：地区、套装图 URL、偏好角色、版本、角色名、隐藏旅闻，后面那些「输入新值会自动加入列表 / 支持逗号空格顿号 / 标记为隐藏旅闻（主界面红色）」的用法说明去掉。
-
-### 2026-11-19 · 全站回归 Element Plus 默认
-
-- **起因**：11-18 那轮只换了组件外壳，很多地方仍按老习惯拧 EP——`el-text` 上写着 EP 2.x 根本不存在的 `el-text--small`（48 处，等于全站小字从来没变小）、`el-dialog` 上写着 Vuetify 的 `persistent`（弹窗照样能被遮罩误关）、`el-row` 不用 `:gutter` 反而手写 `column-gap`（桌面三列时第三列被裁）、顶栏图标按钮用原生 `<button>` 绕开 el-button、通知条是 120 行自造队列。
-- **经过**：四批清单改完。①首页卡片固定 104px 高 + 恒定半栏（`el-col :span="12"`）+ 官方 `:gutter="[12, 12]"`，顶栏两个按钮改 `el-button circle`，抽屉回到 EP 默认头部（自带关闭按钮），6 处 `persistent` 换成 `close-on-click-modal` / `close-on-press-escape`；②`el-text` 48 处按语义改成 `size` prop；③通知条下线换 `ElMessage`（删 `ToastHost.vue` / `useToast.js`）；④6 个滚动区换 `el-scrollbar`、4 处加载态换 `el-skeleton`、4 处角色格换 `el-check-tag`、汇总条改用 `el-tag size="large"`。
-- **结果**：全站控件只剩 EP 原生 + 三处 EP 确实没有的东西（可展开卡片、独立状态点、隐藏 file input）；无效类名 / 无效 prop / 不存在的 CSS 属性清零；首页卡片不再随标题长短高低不齐，旅闻点整行即可切换，窄屏弹窗不再顶边。
-
-**补丁（同日）**：①首页卡片固定高度 104 → 132px、标题允许折两行（半栏放不下「尘歌壶赠礼套装」，原来直接省略成 …）、图标改顶部对齐（标题折行后图标不再上下浮动）；②套装「我的角色」恢复倒序（新角色在前），角色名 4 处改成折行显示；③两个编辑器手机上「内容超了却没有滚动条、拖都拖不动」——真根因是 EP 的 `.el-main` 带 `display: block`，而 **EP 的 CSS 不带 `@layer`**，把 `<el-main class="grid grid-cols-…">` 上的 `grid` / `grid-cols` / `grid-rows` 全压掉了：栏位高度跟着内容走，`main` 又是 `overflow: hidden`，超出部分被裁且无法滚动。两栏骨架改到 `app.css` 的非分层规则 `.ah-shell--split > .el-main`，左右两栏的滚动用原生 `overflow-y: auto`。
-
-### 2026-11-18 · 全站 UI 统一到 Element Plus
-
-- **起因**：四个页面和两个字典编辑器此前各用一套自造控件与原生标签，控件尺寸、焦点环、弹窗行为不统一，不便维护。
-- **经过**：全站交互控件与文本统一迁到 Element Plus——按钮、输入、下拉、弹窗、分段、自动补全、勾选等全部换 EP 组件，功能图标改 `@element-plus/icons-vue`，删除全部自造控件与图标表；页面骨架用 `el-container` / `el-header` / `el-footer` / `el-main`，文本用 `el-text`；逐一修正标题数字间距、角色格竖格与列数自适应、弹窗确认后关闭、内容滚动条收进各栏等细节。
-- **结果**：全站 UI 由 Element Plus 统一驱动，样式与行为一致，后续维护只面对一套组件。
-
-**滚动修复**：赠礼套装、游逸旅闻中间滚动区由 `h-full` 改为 `flex-1`，滚动条收进栏内、底部「重置全部数据」「清空全部记录」不再被透出。
-
-### 2026-11-12 · 设计系统对齐：把「刻度」落进令牌与全部页面
-
-- **起因**：四个页面和两个编辑器算能用，但看着"抽"——控件该多高、输入框该多长、元素之间该留多少，全靠每一页当场手挑；`tokens.css` 给颜色定了令牌，却没给尺寸定任何刻度，页面上还留着几个自造色值。
-- **经过**：先照两个现成的 skill（Claude 的 `DESIGN.md` 与 Notion 的 `DESIGN.md`）定裁决规则 —— **颜色用 Claude 全量、字号间距圆角与组件规格用 Notion 全量**；再把刻度落进 `tokens.css`（补缺档、删自造值、加字号 / 圆角 / 间距 / 控件高度令牌）与 `base.css`（正文基线、焦点环统一、滚动条），然后把 9 个组件与 4 个页面 + Home 逐个对齐：输入框统一 44px + 16/400、按钮改由内边距驱动、`Tabs` 走胶囊档、`Seg` 走 Notion 的 `segmented-tab` 下划线形态、列表行间距收到 4 / 8 / 12 三档，页面里三处手写输入框收回 `Field`。过程中修掉三个真 bug：间距令牌与 Tailwind 容器命名撞名导致 `max-w-md` 变 16px（弹窗变竖条）、`border-line-3` 令牌删除后已完成行边框失效、通知条内容顶部对齐看着不居中。收尾批又补了底部危险条的 iPhone 安全区，并把 AGENTS 里两节过期内容改新。
-- **结果**：控件高度只剩两档（44 / 36）、间距只剩尺上的值，页面与组件不再各写一套。`AGENTS.md` 新开一节「清单式 Action 的经验」，把这轮栽过的坑（缓存旧版、上下文缩进、重复字符串、自检查终态、命名撞名）写成方法论，下次照着做就不会再撞。当天还撞了一次平台侧的：GitHub 故障期留下一个取消不掉的 Deploy 孤儿 run，占着 `deploy.yml` 的 `concurrency: group: pages` 通道，把后面**每一次**部署都堵成 `pending`（表现就是「全部卡排队」）—— 把 group 换个名字即解，Reorg 没有 `concurrency` 段不受影响。
-
-### 2026-11-08 · 字典改名跟随 · 文档补全 · 编辑器导出文件名修正 · 四个页面不再读旅行者
-
-- **起因**：四件事。① 主仓库把跨仓库那份字典改了名（`icon-dict.js` → `image-dict.js`、全局 `ICON_DICT` → `IMAGE_DICT`）—— 四个页面按绝对 URL 读它，不跟着改就全都取不到角色图。② README 的「数据保存」一节断在半张表格上，目录里承诺的「常见问题」「项目结构」两节根本不存在。③ 两个编辑器导出的文件写死叫 `data.js`，每次都得手动重命名成 `tales.js` / `gift-set.js` 才敢覆盖。④ 四个页面把字典里的「旅行者一家」也当普通角色读了出来（`Traveler` 与 `旅行者·冰` 在字典里都是 `order: 1`），角色列表、统计与筛选里都不该有它。
-- **经过**：四个页面（旅闻 / 套装 + 两个编辑器）的 URL 常量与 `loadGlobalScript` 的全局名同批改掉，顺手清掉还写着旧名的几处注释与数据文件说明；两个编辑器改成按 `DATA_URL` 取名（`FILE_NAME`），导出直接就是 `tales.js` / `gift-set.js`，「重载线上数据」提示里的文件名跟着变；改动用一份照抄主仓库的清单式临时 Action 完成（`DELETES` 里写了它自己，合并后自动消失）。README 补全「数据保存 / 导出与导入 / 游戏数据从哪来 / 常见问题 / 项目结构 / 致谢」，AGENTS 补「三份文档怎么分工」与「批量机械改动」两段，并把跨仓库依赖那节对齐新名字；同日还把这四个页面读字典的 5 处枚举各加了一条「`order === 1` 跳过」（字典里就是旅行者本体与各元素变体），赠礼套装页那条只认名字的 `EXCLUDED` 从 `Set(['旅行者'])` 改成 `/^旅行者/`，存档里遗留的 `旅行者·冰` 一并滤掉。
-- **结果**：跨仓库依赖两边名字一致，四个页面图标恢复，编辑器导出即落地（少一步手动重命名）；README 从目录到致谢一路自洽（六个锚点都能点）；以后这边挪文件、全站替换、删文件有现成套路。
-
-### 2026-11-04 · 技术栈迁移完成
-
-- **起因**：原架构是「外壳 iframe + 跨仓库动态加载 6 个共享资源」。主题要跨 iframe 同步，样式分散在两处，改一次颜色得在每处排查渐变残留；两个字典编辑器还是独立静态页，仍在用主仓库的旧色板。
-- **经过**：整仓库重建为 Vite + Vue 3 + Tailwind 4 单页应用。设计令牌本地化（颜色取 Claude 色板、控件几何取 Notion 刻度），重写 1 个外壳、9 个控件、2 个查询页、2 个编辑器；编辑器由 `tools/*-editor/` 改为 hash 路由；旧文件全部删除。
-- **结果**：站点变成单一 Vue 应用，主题切换不再跨 iframe，渐变问题在结构上不再存在；跨仓库依赖由 6 个降为 1 个（只剩角色头像字典）；四个页面共用同一套令牌与控件，改一处颜色全站生效。
-
----
+const loading = ref(true)
 >>>>
 <<<<
-### 2026 年 11 月 · 迁到 Vue SPA、全站回归 Element Plus、配色与刻度统一
+   字典里 order === 1 的就是它们（见下方枚举 dict.characters 那行），
+   这里按名字前缀兜底 —— 存档里可能还留着旧的「旅行者·冰」，得一并滤掉。 */
+const EXCLUDED = /^(旅行者|奇偶)/
 
-- **起因**：老架构是「外壳 iframe + 跨仓库动态加载共享资源」，主题要跨 iframe 同步，样式分散在两处；四个页面与两个编辑器各用一套自造控件，控件尺寸、焦点环、弹窗行为都不统一；`tokens.css` 只给颜色定了令牌、没给尺寸定刻度，页面看着"抽"；另外一堆 EP 用法是照老习惯拧的（`el-text--small` 这种 2.x 根本不存在的类名 48 处，等于小字从来没变小过）。
-- **经过**：
-  - **技术栈**：整仓库重建为 Vite + Vue 3 + Tailwind 单页应用，令牌本地化，跨仓库依赖从 6 个降到 1 个；随后主仓库字典改名（`icon-dict.js` → `image-dict.js`）两边同批同步，编辑器导出文件名直接就是 `tales.js` / `gift-set.js`。
-  - **刻度**：照 Claude（颜色）与 Notion（字号 / 圆角 / 间距 / 控件高度）两份 DESIGN 定裁决规则，把刻度落进 `tokens.css` 与 `base.css`，控件高度只剩 44 / 36 两档。
-  - **EP 化**：全站控件与文本统一到 Element Plus，删掉全部自造控件与图标表；再用四批清单把「按老习惯拧 EP」的地方全部拉回官方写法（无效类名 / 无效 prop / 不存在的 CSS 属性清零，`persistent` 换成 `close-on-click-modal`）。
-  - **配色**：令牌对齐 Claude 官方七色；`--color-sunken` 暗色值 `#1f1e1b` → `#2f2b24`；分段菜单、滑块轨道、单选框统一「跟所在的面同色 + 一条描边」；相邻 `el-button` 的 12px 边距归零。
-  - **细节**：抽屉间距 60px → EP 的 20px 一层、首页卡片固定高度并允许标题折两行、站点图标改 `./icons/` 相对路径（原来写 `/favicon.ico`，子路径部署下必然 404）、`ElMessageBox` 补回按钮间距、中间滚动区由 `h-full` 改 `flex-1` 把底部按钮收回栏内。
-- **结果**：站点变成单一 Vue 应用，主题切换不再跨 iframe；四个页面与两个编辑器共用同一套令牌与控件，控件高度 / 间距只剩尺上的值；全站只剩 EP 原生控件与官方七色；标签页与添加到桌面都有图标，确认弹窗按钮恢复间距。
-
+const loading = ref(true)
 >>>>
-### AGENTS.md
+### src/views/GiftSet.vue
 <<<<
-### 站点图标（2026-11-29）
+}
+
+onMounted(async () => {
+  try {
 >>>>
 <<<<
-## 七、经验（踩过的坑，不按时间排）
+}
 
-> 下面是「下次别再踩」的结论，不分批次、不标时间；新的经验直接追加到对应题目下。
-> 按时间归档的历史只在 `CHANGELOG.md` 里，两边的职责别混。
+/* ---------------- 米游社角色图导入 ---------------- */
+const importOpen = ref(false)
+const importInput = ref(null)
+const importing = ref(false)
+const importProgress = ref(0)
+const importResult = ref([])
+const importPicked = ref([])
 
-### 站点图标
+function openImport() {
+  importResult.value = []
+  importPicked.value = []
+  importProgress.value = 0
+  importing.value = false
+  importOpen.value = true
+}
+
+function toggleImportPick(name) {
+  const i = importPicked.value.indexOf(name)
+  if (i >= 0) importPicked.value.splice(i, 1)
+  else importPicked.value.push(name)
+}
+
+async function onImportImage(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  importing.value = true
+  importProgress.value = 0
+  try {
+    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
+    const list = charDescNames.value.slice()
+    const res = await recognizeCharacters(file, list, (p) => {
+      if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
+    })
+    if (!res.names.length) {
+      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
+      return
+    }
+    importResult.value = list.filter((n) => res.names.includes(n))
+    importPicked.value = importResult.value.slice()
+    ElMessage.success(`认出 ${res.names.length} 个角色`)
+  } catch (err) {
+    ElMessage.error('识别失败：' + (err?.message || '未知错误'))
+  } finally {
+    importing.value = false
+    importProgress.value = 1
+  }
+}
+
+function applyImport(mode) {
+  const picked = sanitizeOwned(importPicked.value.slice())
+  if (!picked.length) return
+  const next = mode === 'replace' ? picked : sanitizeOwned([...owned.value, ...picked])
+  owned.value = next
+  saveOwned()
+  charCollapsed.value = true
+  importOpen.value = false
+  ElMessage.success(mode === 'replace' ? `已替换为 ${picked.length} 个角色` : `已加入 ${picked.length} 个角色`)
+}
+
+onMounted(async () => {
+  try {
 >>>>
-
-### AGENTS.md
+### src/views/GiftSet.vue
 <<<<
-### 清单与工作区（死规定，2026-11-29 定）
+        tmp.set(item.name, { key, order: item.order ?? 9999 })
+
+        let url = ''
+        if (item.url) url = item.url
+        else if (cfg)
+          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
+        if (url) charAvatar.set(item.name, url)
+      }
 >>>>
 <<<<
-### 清单与工作区（死规定）
+        tmp.set(item.name, { key, order: item.order ?? 9999 })
+
+        const url = charAvatarUrl(item, cfg)
+        if (url) charAvatar.set(item.name, url)
+      }
+>>>>
+### src/views/GiftSet.vue
+<<<<
+            </el-input>
+
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
+              <el-check-tag
+>>>>
+<<<<
+            </el-input>
+
+            <el-button size="small" class="w-full" @click="openImport">
+              <el-icon class="mr-1"><Upload /></el-icon>
+              <span>从米游社角色图导入</span>
+            </el-button>
+
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
+              <el-check-tag
+>>>>
+### src/views/GiftSet.vue
+<<<<
+      </template>
+    </el-dialog>
+  </el-container>
+</template>
+>>>>
+<<<<
+      </template>
+    </el-dialog>
+
+    <!-- 米游社角色图导入 -->
+    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
+      <div class="grid gap-3">
+        <el-text size="small" class="ah-text-muted ah-text-block">
+          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
+        </el-text>
+        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
+        <el-button type="primary" :loading="importing" @click="importInput?.click()">
+          {{ importing ? '正在识别…' : '选择图片' }}
+        </el-button>
+        <el-progress v-if="importing" :percentage="Math.round(importProgress * 100)" :stroke-width="6" />
+        <template v-if="importResult.length">
+          <el-text class="ah-text-ink font-semibold">认出 {{ importResult.length }} 个角色（点掉不要的）</el-text>
+          <div class="grid max-h-[40vh] grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2 overflow-y-auto">
+            <el-check-tag
+              v-for="name in importResult"
+              :key="name"
+              :checked="importPicked.includes(name)"
+              class="ah-gift__char"
+              :title="name"
+              @change="toggleImportPick(name)"
+            >
+              <span class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted">
+                <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                <img v-if="charAvatar.get(name)" :src="charAvatar.get(name)" alt="" class="absolute inset-0 size-full object-cover" />
+              </span>
+              <span class="text-[11px]">{{ name }}</span>
+            </el-check-tag>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="importOpen = false">取消</el-button>
+        <el-button :disabled="!importPicked.length" @click="applyImport('merge')">合并到已有</el-button>
+        <el-button type="primary" :disabled="!importPicked.length" @click="applyImport('replace')">替换全部</el-button>
+      </template>
+    </el-dialog>
+  </el-container>
+</template>
+>>>>
+### src/views/GiftSetEditor.vue
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+### src/views/GiftSetEditor.vue
+<<<<
+        orderMap.set(item.name, order)
+
+        let url = ''
+        if (item.url) url = item.url
+        else if (cfg) {
+          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
+        }
+        if (url) avatarMap.set(item.name, url)
+      }
+>>>>
+<<<<
+        orderMap.set(item.name, order)
+
+        const url = charAvatarUrl(item, cfg)
+        if (url) avatarMap.set(item.name, url)
+      }
+>>>>
+### src/views/Tales.vue
+<<<<
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { loadGlobalScript, loadTalesData } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { charAvatarMap, loadGlobalScript, loadTalesData } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+### src/views/Tales.vue
+<<<<
+
+function buildAvatarCache(dict) {
+  const cfg = dict?.config?.characters
+  if (!dict?.characters || !cfg) return
+  for (const key in dict.characters) {
+    const item = dict.characters[key]
+    if (!item?.name || item.order === 1) continue
+    avatarCache.set(
+      item.name,
+      item.url
+        ? item.url
+        : key.endsWith('.webp')
+          ? cfg.prefix + key
+          : cfg.prefix + key + cfg.ext,
+    )
+  }
+}
+
+>>>>
+<<<<
+
+function buildAvatarCache(dict) {
+  /* 头像 = config.prefix + 条目里的代号（item.key），不是字典的键 ——
+     角色的键是中文名，拿它拼会拼出 UI_AvatarIcon_安柏.webp（404，头像全空）。
+     规则统一在 useData.js 的 charAvatarMap。 */
+  for (const [name, url] of charAvatarMap(dict)) avatarCache.set(name, url)
+}
+
+>>>>
+### src/views/TalesEditor.vue
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+### src/views/TalesEditor.vue
+<<<<
+        orderMap.set(item.name, item.order ?? 9999)
+
+        let url = ''
+        if (item.url) url = item.url
+        else if (cfg) {
+          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
+        }
+        if (url) avatarMap.set(item.name, url)
+      }
+>>>>
+<<<<
+        orderMap.set(item.name, item.order ?? 9999)
+
+        const url = charAvatarUrl(item, cfg)
+        if (url) avatarMap.set(item.name, url)
+      }
+>>>>
+### vite.config.js
+<<<<
+
+export default defineConfig({
+  // 唯一不能写错的东西。主仓库是 '/genshin-guide/'，这里是 '/adventurer-handbook/'
+  base: '/adventurer-handbook/',
+  plugins: [vue(), tailwindcss()],
+  build: {
+>>>>
+<<<<
+
+export default defineConfig({
+  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
+     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
+     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
+  base: process.env.SITE_BASE || '/adventurer-handbook/',
+  plugins: [vue(), tailwindcss()],
+  build: {
 >>>>
 
 == DELETES ==
 
 == CHECKS ==
-grep -q '^## 七、经验（踩过的坑，不按时间排）' AGENTS.md
-! grep -q '^### 站点图标（' AGENTS.md
-! grep -q '死规定，2026' AGENTS.md
-grep -q '^### 清单与工作区（死规定）$' AGENTS.md
-grep -q '^### 站点图标$' AGENTS.md
-grep -q '^### 2026 年 11 月 ·' CHANGELOG.md
-! grep -q '^### 2026-11-' CHANGELOG.md
-test "$(grep -c '^### ' CHANGELOG.md)" -eq 2
-grep -q '今年之前的月份' CHANGELOG.md
-! grep -q '补充（同批' CHANGELOG.md
+node --check src/composables/useData.js
+! grep -rq 'cfg.prefix + key' src/views
+grep -qF 'export function charAvatarUrl' src/composables/useData.js
+grep -qF 'export async function recognizeCharacters' src/composables/useData.js
+grep -qF 'charAvatarUrl(item, cfg)' src/views/GiftSet.vue
+grep -qF 'charAvatarMap(dict)' src/views/Tales.vue
+grep -qF '从米游社角色图导入' src/views/GiftSet.vue
+grep -qF 'EXCLUDED = /^(旅行者|奇偶)/' src/views/GiftSet.vue
+! grep -q 'item.url ? item.url' src/views/Tales.vue
+grep -qF 'process.env.SITE_BASE' vite.config.js
