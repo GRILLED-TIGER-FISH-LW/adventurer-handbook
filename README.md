@@ -18,6 +18,7 @@
 
 - **Vue 3 + Vite**：单页应用，hash 路由，无后端。
 - **Element Plus**：全站交互控件统一使用（按钮、输入、下拉、弹窗、分段、自动补全等），功能图标走 `@element-plus/icons-vue`。
+  **按需引入**：模板里用到哪个组件才打哪个，首屏 JS + CSS 从 410 KB 降到约 135 KB（gzip）。
 - **Tailwind CSS 4**：只做布局与主题类（网格、间距、颜色），不写组件样式。
 - **设计令牌**：颜色 / 字号 / 间距 / 圆角 / 控件高度集中在 `src/styles/tokens.css`，深浅两套。
 - **内容标识图标**：`@solar-icons/vue`，在 `src/icons/solar.js` 注册。
