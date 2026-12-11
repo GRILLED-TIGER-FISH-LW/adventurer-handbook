@@ -13,7 +13,7 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { loadGlobalScript } from '../composables/useData.js'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
 import { IMAGE_DICT_URL } from '../config.js'
 
 const DRAFT_KEY = 'genshin_travelers_tales_editor_draft_v1'
@@ -489,11 +489,7 @@ onMounted(async () => {
         tmp.push({ name: item.name, order: item.order ?? 9999 })
         orderMap.set(item.name, item.order ?? 9999)
 
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg) {
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
-        }
+        const url = charAvatarUrl(item, cfg)
         if (url) avatarMap.set(item.name, url)
       }
       charList.value = tmp.sort((a, b) => a.order - b.order).map((x) => x.name)

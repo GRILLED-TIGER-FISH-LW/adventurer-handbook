@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
-import { loadGlobalScript, loadTalesData } from '../composables/useData.js'
+import { charAvatarMap, loadGlobalScript, loadTalesData } from '../composables/useData.js'
 import { IMAGE_DICT_URL } from '../config.js'
 
 const STORAGE_KEY = 'genshin_travelers_tales_completed_v2'
@@ -33,20 +33,10 @@ const entryKey = (e) => `${e.character || ''}·${e.version || ''}·${e.title || 
 const cleanText = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim()
 
 function buildAvatarCache(dict) {
-  const cfg = dict?.config?.characters
-  if (!dict?.characters || !cfg) return
-  for (const key in dict.characters) {
-    const item = dict.characters[key]
-    if (!item?.name || item.order === 1) continue
-    avatarCache.set(
-      item.name,
-      item.url
-        ? item.url
-        : key.endsWith('.webp')
-          ? cfg.prefix + key
-          : cfg.prefix + key + cfg.ext,
-    )
-  }
+  /* 头像 = config.prefix + 条目里的代号（item.key），不是字典的键 ——
+     角色的键是中文名，拿它拼会拼出 UI_AvatarIcon_安柏.webp（404，头像全空）。
+     规则统一在 useData.js 的 charAvatarMap。 */
+  for (const [name, url] of charAvatarMap(dict)) avatarCache.set(name, url)
 }
 
 function buildOrderMap(dict) {
