@@ -1,0 +1,38 @@
+name: Fetch OCR assets
+
+# 一次性：把文字识别要用的四个文件下载进仓库 public/ocr/。
+# reorg 的 NEWS 只能建文本文件，二进制走这里。跑完合并，这个文件以后可以删。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载
+        run: |
+          set -euo pipefail
+          mkdir -p public/ocr
+          js="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist"
+          core="https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0"
+          lang="https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int"
+          curl -fsSL "$js/tesseract.min.js"                    -o public/ocr/tesseract.min.js
+          curl -fsSL "$js/worker.min.js"                       -o public/ocr/worker.min.js
+          curl -fsSL "$core/tesseract-core-simd.wasm.js"       -o public/ocr/tesseract-core-simd.wasm.js
+          curl -fsSL "$lang/chi_sim.traineddata.gz"            -o public/ocr/chi_sim.traineddata.gz
+          ls -lh public/ocr
+
+      - name: 提交到分支
+        run: |
+          set -euo pipefail
+          git config user.name "ocr-bot"
+          git config user.email "ocr-bot@users.noreply.github.com"
+          git add public/ocr
+          git commit -m "chore: OCR 资源（tesseract.js + chi_sim 语言包）"
+          git push -f origin "HEAD:refs/heads/ocr-assets"
