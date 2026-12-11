@@ -1,6 +1,7 @@
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
+/* 用到的两个「函数式」API 不在模板里，样式要自己引 */
+import 'element-plus/es/components/message/style/css'
+import 'element-plus/es/components/message-box/style/css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router.js'
@@ -48,7 +49,6 @@ app.config.errorHandler = (err) => {
   showFatal(err?.stack || err?.message || String(err))
 }
 
-app.use(ElementPlus)
 app.use(router)
 app.mount('#app')
 
