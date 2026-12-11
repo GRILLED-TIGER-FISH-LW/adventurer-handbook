@@ -553,24 +553,26 @@ onMounted(async () => {
               <el-text size="small" class="ah-text-muted ah-text-gap">{{ owned.length }}</el-text>
             </template>
             <div class="grid gap-2">
-            <el-input
-              v-model="charSearch"
-              placeholder="搜索角色"
-              aria-label="搜索角色"
-              clearable
-              class="min-w-0"
-              autocomplete="off"
-              spellcheck="false"
-            >
-              <template #prefix>
-                <el-icon><Search /></el-icon>
-              </template>
-            </el-input>
+            <div class="flex items-center gap-2">
+              <el-input
+                v-model="charSearch"
+                placeholder="搜索角色"
+                aria-label="搜索角色"
+                clearable
+                class="min-w-0 flex-1"
+                autocomplete="off"
+                spellcheck="false"
+              >
+                <template #prefix>
+                  <el-icon><Search /></el-icon>
+                </template>
+              </el-input>
 
-            <el-button size="small" class="w-full" @click="openImport">
-              <el-icon class="mr-1"><Upload /></el-icon>
-              <span>从米游社角色图导入</span>
-            </el-button>
+              <el-button class="shrink-0" title="从米游社角色图导入" @click="openImport">
+                <el-icon class="mr-1"><Upload /></el-icon>
+                <span>导入角色图</span>
+              </el-button>
+            </div>
 
             <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
               <el-check-tag

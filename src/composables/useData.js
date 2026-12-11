@@ -227,16 +227,18 @@ export function matchName(raw, names) {
  * @param {(p:{stage:string,value:number})=>void} onProgress
  * @returns {Promise<{names:string[], text:string}>}
  */
-export async function recognizeCharacters(file, names, onProgress) {
+/* 跑一遍识别。local = 用 public/ocr/ 里的副本，false = 全走 CDN。
+   ⚠️ corePath 只能给「目录」：worker 自己按 simd / lstm 拼文件名，
+   我们现在用的是 tesseract-core-simd-lstm.wasm.js（LSTM + SIMD 那一版）。 */
+async function runOnce(file, names, local, onProgress) {
   const T = await loadLib()
-  const localWorker = await hasLocal('worker.min.js')
-  const localCore = await hasLocal('tesseract-core-simd.wasm.js')
-  const localLang = await hasLocal('chi_sim.traineddata.gz')
-
   const worker = await T.createWorker('chi_sim', 1, {
-    workerPath: localWorker ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
-    corePath: localCore ? LOCAL : CDN_CORE,
-    langPath: localLang ? LOCAL.replace(/\/$/, '') : CDN_LANG,
+    workerPath:
+      local && (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
+    corePath:
+      local && (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
+    langPath:
+      local && (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
     logger: (m) => {
       if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
     },
@@ -251,15 +253,27 @@ export async function recognizeCharacters(file, names, onProgress) {
       texts.push(data.text || '')
     }
     const text = texts.join('\n')
-
     const found = new Set()
     for (const line of text.split('\n')) {
       const hit = matchName(line, names)
       if (hit) found.add(hit)
     }
-    onProgress?.({ stage: 'done', value: 1 })
-    return { names: [...found], text }
+    return { text, names: [...found] }
   } finally {
     worker.terminate?.()
   }
+}
+
+export async function recognizeCharacters(file, names, onProgress) {
+  let res
+  try {
+    res = await runOnce(file, names, true, onProgress)
+  } catch (err) {
+    /* 本地副本不全 / 这台设备不支持 SIMD → 整条退回 CDN 再试一次。
+       本来就没有本地副本时不用重试，直接把原始错误抛给调用方。 */
+    if (!(await hasLocal('worker.min.js'))) throw err
+    res = await runOnce(file, names, false, onProgress)
+  }
+  onProgress?.({ stage: 'done', value: 1 })
+  return res
 }
