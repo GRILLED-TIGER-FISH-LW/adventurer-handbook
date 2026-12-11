@@ -2,119 +2,163 @@
 #   MOVES / EDITS / NEWS / DELETES / CHECKS
 #
 # 仓库：adventurer-handbook
-# 清单名（workflow 里的 batch）：ep-ondemand   → 分支 reorg-ep-ondemand
-# 基准：main @ 15f2222
+# 清单名（workflow 里的 batch）：css-order   → 分支 reorg-css-order
+# 基准：main @ b5fe303（生成前已 fetch，与 GitHub 一致）
 #
-# 一、首屏体积：Element Plus 从全量引入改成按需引入
-#     之前 app.use(ElementPlus) + import 'element-plus/dist/index.css'，
-#     把 80 多个组件和整份主题 CSS 全打进首屏：index.js 1,065 KB（gzip 352 KB）、
-#     index.css 393 KB（gzip 55 KB），合计约 407 KB gzip。
-#     手机上走 GitHub Pages 时线路一慢，光下载就要十几秒。
+# 一、修间距 / 颜色（这次报的问题）
+#     按需引入之后，EP 的 .el-text（自带 margin:0 与 --el-text-color）落在懒加载分块里，
+#     比 app.css 晚加载 —— 同权重就把 .ah-text-gap 的间距、.ah-text-muted 的颜色全盖了。
+#     修法：这些类只挂在 <el-text> 上，统一加 .el-text 前缀，权重 (0,2,0)，与加载顺序无关。
 #
-#     改法：unplugin-vue-components + ElementPlusResolver，模板里用到哪个组件
-#     才打哪个，样式跟着组件走。实测 index.js → 309 KB（gzip 114 KB），
-#     index.css → 133 KB（gzip 21 KB），首屏约 135 KB，**少了六成多**。
+# 二、删死类
+#     ah-text-faint / ah-text-gold / ah-text-accent 全仓库 0 次使用，删掉。
 #
-# 二、一个容易踩的点，已经在代码里处理
-#     ElMessage / ElMessageBox 不在模板里，解析器管不到，样式要手工引
-#     （main.js 里那两行 element-plus/es/components/*/style/css）。
-#     这个仓库没装语言包（本来就是英文默认值），所以不用加 config-provider。
+# 三、文档（按新铁律，一批里一起改完）
+#     · AGENTS 顶部加「〇、每次改动必须做的三件事」：改代码 / 同步三份文档 / 自检
+#     · AGENTS「七、经验」补一条：挂在内置组件上的工具类必须带组件前缀提权
+#     · README 技术栈补一句「按需引入 + 首屏 410 KB → 135 KB」
+#     · CHANGELOG 补 2026 年 12 月（此前一条都没有），只记今天这一条
 
 == MOVES ==
 
 == EDITS ==
-### package.json
+### src/styles/app.css
 <<<<
-    "@tailwindcss/vite": "4.3.3",
-    "@vitejs/plugin-vue": "^5.2.0",
-    "tailwindcss": "4.3.3",
-    "vite": "^6.0.0"
-  }
-}
->>>>
-<<<<
-    "@tailwindcss/vite": "4.3.3",
-    "@vitejs/plugin-vue": "^5.2.0",
-    "tailwindcss": "4.3.3",
-    "unplugin-vue-components": "^32.1.0",
-    "vite": "^6.0.0"
-  }
-}
->>>>
-### vite.config.js
-<<<<
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
-
-export default defineConfig({
-  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
-     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
-     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
-  base: process.env.SITE_BASE || '/adventurer-handbook/',
-  plugins: [vue(), tailwindcss()],
-  build: {
-    outDir: 'dist',
-    target: 'es2020',
->>>>
-<<<<
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
-import Components from 'unplugin-vue-components/vite'
-import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
-
-export default defineConfig({
-  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
-     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
-     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
-  base: process.env.SITE_BASE || '/adventurer-handbook/',
-  plugins: [
-    vue(),
-    /* 按需引入 Element Plus：模板里用到哪个组件就只打进哪个，样式跟着进。
-       全量 app.use(ElementPlus) 会把 80 多个组件和整份 CSS 全打进来（约 1 MB）。 */
-    Components({ resolvers: [ElementPlusResolver()] }),
-    tailwindcss(),
-  ],
-  build: {
-    outDir: 'dist',
-    target: 'es2020',
->>>>
-### src/main.js
-<<<<
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
-import 'element-plus/theme-chalk/dark/css-vars.css'
-import { createApp } from 'vue'
-import App from './App.vue'
-import { router } from './router.js'
->>>>
-<<<<
-import 'element-plus/theme-chalk/dark/css-vars.css'
-/* 用到的两个「函数式」API 不在模板里，样式要自己引 */
-import 'element-plus/es/components/message/style/css'
-import 'element-plus/es/components/message-box/style/css'
-import { createApp } from 'vue'
-import App from './App.vue'
-import { router } from './router.js'
->>>>
-### src/main.js
-<<<<
-  showFatal(err?.stack || err?.message || String(err))
+  overflow: hidden;
 }
 
-app.use(ElementPlus)
-app.use(router)
-app.mount('#app')
+/* ===== el-text 桥接：EP 语义色映射到本站令牌；ah-text-block 让弹窗段落保持块级 ===== */
+.ah-text-muted { --el-text-color: var(--color-muted); }
+.ah-text-ink { --el-text-color: var(--color-ink); }
+.ah-text-faint { --el-text-color: var(--color-faint); }
+.ah-text-danger { --el-text-color: var(--color-danger); }
+.ah-text-gold { --el-text-color: var(--color-gold); }
+.ah-text-accent { --el-text-color: var(--color-accent-strong); }
+.ah-text-block { display: block; }
 
+/* 标题与右侧数字的分隔间距（ml-2 在 el-text 下被 EP 样式顶掉，改用自定义类） */
+.ah-text-gap { margin-left: 8px; }
+
+.ah-uid {
+  width: calc((100% - 16px) / 3);
 >>>>
 <<<<
-  showFatal(err?.stack || err?.message || String(err))
+  overflow: hidden;
 }
 
-app.use(router)
-app.mount('#app')
+/* ===== el-text 桥接：EP 语义色映射到本站令牌；ah-text-block 让弹窗段落保持块级 =====
+   这些类只挂在 <el-text> 上。EP 的 .el-text 自带 `margin: 0` 与 `--el-text-color`，
+   而按需引入后它的 CSS 落在懒加载分块里、**晚于**本文件加载 —— 同权重就会被盖掉。
+   2026-12 栽过一次：标题与右侧数字的间距、次要文字的颜色全没了。
+   前缀 .el-text 把权重提到 (0,2,0)，跟加载顺序彻底脱钩。 */
+.el-text.ah-text-muted { --el-text-color: var(--color-muted); }
+.el-text.ah-text-ink { --el-text-color: var(--color-ink); }
+.el-text.ah-text-danger { --el-text-color: var(--color-danger); }
+.el-text.ah-text-block { display: block; }
 
+/* 标题与右侧数字的分隔间距（ml-2 在 el-text 下被 EP 样式顶掉，改用自定义类） */
+.el-text.ah-text-gap { margin-left: 8px; }
+
+.ah-uid {
+  width: calc((100% - 16px) / 3);
+>>>>
+### AGENTS.md
+<<<<
+
+---
+
+## 一、环境约束
+
+| 约束 | 后果 |
+>>>>
+<<<<
+
+---
+
+## 〇、每次改动的铁律
+
+0. **先对齐 GitHub**：`git fetch` 之后以远端 `main` 为基准，**一切以 GitHub 为准** —— 工作区 / 本地副本可能是旧的
+1. **改代码**
+2. **同步文档**：`AGENTS.md`（方法 / 约定变了才改）、`README.md`（用户看得到的行为变了才改）、`CHANGELOG.md`（每天都记）
+3. **自检**：清单里写 CHECKS，Actions 构建通过才算完成
+
+> 文档不是可选项 —— **改了行为不改文档 = 没改完**。
+> 但也不写流水账：CHANGELOG 当天只留一条，起因 / 经过 / 结果各一行；往月按月合并、往年按年合并。
+
+---
+
+## 一、环境约束
+
+| 约束 | 后果 |
+>>>>
+### AGENTS.md
+<<<<
+> 下面是「下次别再踩」的结论，不分批次、不标时间；新的经验直接追加到对应题目下。
+> 按时间归档的历史只在 `CHANGELOG.md` 里，两边的职责别混。
+
+### 站点图标
+
+- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
+>>>>
+<<<<
+> 下面是「下次别再踩」的结论，不分批次、不标时间；新的经验直接追加到对应题目下。
+> 按时间归档的历史只在 `CHANGELOG.md` 里，两边的职责别混。
+
+### 按需引入 Element Plus 之后的样式权重
+
+- 改成 `unplugin-vue-components` 按需引入后，EP 的组件 CSS 不再和 `app.css` 同文件，而是**落在懒加载分块里**（`config-*.css` 之类），加载顺序变成「入口 CSS 先、组件 CSS 后」。
+- 后果：任何跟 EP 同属性、同权重的自定义类都会被盖掉，而且**只在进到对应页面才显形**，首页看着完全正常。2026-12 的表现为「标题和右边数字的间距没了」，其实 `--el-text-color` 那批次要文字颜色也一起失效了。
+- 结论：**挂在 EP 组件上的工具类，一律带组件前缀提权**（`.el-text.ah-text-muted`、`.el-text.ah-text-gap`），别指望加载顺序。
+- 判断方法：构建后在 `dist/assets/*.css` 里搜那条规则，看它落在 `index-*.css` 还是别的分块里；要是在分块里，就必须提权。
+
+### 站点图标
+
+- 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
+>>>>
+### README.md
+<<<<
+
+- **Vue 3 + Vite**：单页应用，hash 路由，无后端。
+- **Element Plus**：全站交互控件统一使用（按钮、输入、下拉、弹窗、分段、自动补全等），功能图标走 `@element-plus/icons-vue`。
+- **Tailwind CSS 4**：只做布局与主题类（网格、间距、颜色），不写组件样式。
+- **设计令牌**：颜色 / 字号 / 间距 / 圆角 / 控件高度集中在 `src/styles/tokens.css`，深浅两套。
+- **内容标识图标**：`@solar-icons/vue`，在 `src/icons/solar.js` 注册。
+>>>>
+<<<<
+
+- **Vue 3 + Vite**：单页应用，hash 路由，无后端。
+- **Element Plus**：全站交互控件统一使用（按钮、输入、下拉、弹窗、分段、自动补全等），功能图标走 `@element-plus/icons-vue`。
+  **按需引入**：模板里用到哪个组件才打哪个，首屏 JS + CSS 从 410 KB 降到约 135 KB（gzip）。
+- **Tailwind CSS 4**：只做布局与主题类（网格、间距、颜色），不写组件样式。
+- **设计令牌**：颜色 / 字号 / 间距 / 圆角 / 控件高度集中在 `src/styles/tokens.css`，深浅两套。
+- **内容标识图标**：`@solar-icons/vue`，在 `src/icons/solar.js` 注册。
+>>>>
+### CHANGELOG.md
+<<<<
+
+---
+
+## 2026 年 11 月
+
+### 2026 年 11 月 · 迁到 Vue SPA、全站回归 Element Plus、配色与刻度统一
+>>>>
+<<<<
+
+---
+
+## 2026 年 12 月
+
+### 2026-12-11 · 删掉角色图导入；Element Plus 改按需引入
+
+- **起因**：图片识别那条链路（OCR + 头像指纹）维护成本大于收益、识别率不稳定；首屏还把整套 Element Plus 打进来（约 410 KB），线路慢时要等十几秒。
+- **经过**：整条导入功能连同 `public/ocr/`、指纹文件一起删除，回到手点勾选；Element Plus 改成按需引入（`ElMessage` / `ElMessageBox` 的样式手工引）；自定义工具类加 `.el-text` 前缀提权，修掉按需引入后间距与次要文字颜色被懒加载样式覆盖的问题；AGENTS 顶部加了「每次改动必须同步三份文档」的契约。
+- **结果**：首屏 410 KB → 约 135 KB（gzip）；识别功能下线，界面回到手填，间距与配色恢复。
+
+---
+
+## 2026 年 11 月
+
+### 2026 年 11 月 · 迁到 Vue SPA、全站回归 Element Plus、配色与刻度统一
 >>>>
 
 == NEWS ==
@@ -122,15 +166,15 @@ app.mount('#app')
 == DELETES ==
 
 == CHECKS ==
-grep -q 'unplugin-vue-components' package.json
-grep -q 'ElementPlusResolver' vite.config.js
-grep -q 'Components({ resolvers' vite.config.js
-! grep -q "import ElementPlus from 'element-plus'" src/main.js
-! grep -q "element-plus/dist/index.css" src/main.js
-! grep -qE '^app\.use\(ElementPlus' src/main.js
-grep -q 'message/style/css' src/main.js
-grep -q 'message-box/style/css' src/main.js
-grep -q 'dark/css-vars.css' src/main.js
-node -e "const p=require('./package.json');if(!p.devDependencies['unplugin-vue-components'])process.exit(1);if(!p.dependencies['element-plus'])process.exit(1);console.log('依赖 ok')"
+grep -q '.el-text.ah-text-gap' src/styles/app.css
+grep -q '.el-text.ah-text-muted' src/styles/app.css
+! grep -qE '^\.ah-text-(faint|gold|accent)' src/styles/app.css
+! grep -qE '^\.ah-text-[a-z]+ \{' src/styles/app.css
+grep -q '## 〇、每次改动的铁律' AGENTS.md
+grep -q '一切以 GitHub 为准' AGENTS.md
+grep -q '按需引入 Element Plus 之后的样式权重' AGENTS.md
+grep -q '按需引入' README.md
+grep -q '2026-12-11 · 删掉角色图导入' CHANGELOG.md
+node -e "const s=require('fs').readFileSync('src/styles/app.css','utf8');const m=s.match(/^\.ah-text-/gm)||[];if(m.length)process.exit(1);console.log('没有裸工具类')"
 
-# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 ep-ondemand → compare → Merge。
+# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 css-order → compare → Merge。
