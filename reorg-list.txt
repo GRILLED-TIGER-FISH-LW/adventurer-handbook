@@ -1,613 +1,29 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
 #   MOVES / EDITS / NEWS / DELETES / CHECKS
 #
-# 清单名（workflow 里的 batch）：no-ocr   → 分支 reorg-no-ocr
-# 基准：main @ f95e449
+# 仓库：adventurer-handbook
+# 清单名（workflow 里的 batch）：ep-ondemand   → 分支 reorg-ep-ondemand
+# 基准：main @ 15f2222
 #
-# 把「从米游社角色图导入」整条链路删掉，回到手点勾选：
-#   · src/views/GiftSet.vue —— 去掉导入按钮、导入弹窗、onImportImage / applyImport 等状态；
-#     搜索框回到单独一行。顺带确认没把之前修好的 charAvatarUrl(item, cfg) 和 EXCLUDED 的
-#     「奇偶」回退掉（这两处是别的批次修的，不能跟着还原）。
-#   · src/composables/useData.js —— 去掉整段识别代码（tesseract 加载、指纹解码、切行、
-#     微调、名字纠错、recognizeCharacters），只留 loadGlobalScript / charAvatarUrl / charAvatarMap。
-#   · package.json —— 去掉 prebuild 和 sharp / pngjs。
+# 一、首屏体积：Element Plus 从全量引入改成按需引入
+#     之前 app.use(ElementPlus) + import 'element-plus/dist/index.css'，
+#     把 80 多个组件和整份主题 CSS 全打进首屏：index.js 1,065 KB（gzip 352 KB）、
+#     index.css 393 KB（gzip 55 KB），合计约 407 KB gzip。
+#     手机上走 GitHub Pages 时线路一慢，光下载就要十几秒。
 #
-# 资源一起删（DELETES 段，二进制也能删）：
-#   public/ocr/（tesseract 引擎 + chi_sim 语言包，约 6.6 MB）
-#   public/data/avatar-desc.js（52 KB 指纹）
-#   scripts/avatar-desc.mjs（指纹生成脚本）
+#     改法：unplugin-vue-components + ElementPlusResolver，模板里用到哪个组件
+#     才打哪个，样式跟着组件走。实测 index.js → 309 KB（gzip 114 KB），
+#     index.css → 133 KB（gzip 21 KB），首屏约 135 KB，**少了六成多**。
 #
-# ⚠️ .github/workflows/fetch-ocr.yml 需要你在网页端点进去手动删 —— 改 workflow 文件
-#    需要 workflow 权限，这个 Action 的 token 推不上去（会把整批卡在最后一步）。
-#
-# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 no-ocr → compare → Merge。
+# 二、一个容易踩的点，已经在代码里处理
+#     ElMessage / ElMessageBox 不在模板里，解析器管不到，样式要手工引
+#     （main.js 里那两行 element-plus/es/components/*/style/css）。
+#     这个仓库没装语言包（本来就是英文默认值），所以不用加 config-provider。
 
 == MOVES ==
 
 == EDITS ==
-### src/composables/useData.js
-<<<<
-  }
-  return out
-}
-
-
-/* =========================================================================
- * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
- * -------------------------------------------------------------------------
- * 主路：**头像比对**（快，且不受错字影响）
- *   米游社是把游戏原图 UI_AvatarIcon_* 贴在稀有度底色上，所以：
- *   ① 缩略图上按「卡片之间的白缝」切行 —— 行高随图缩放，跟图片高度无关；
- *   ② 每行两列各切一个头像方块（宽度比例固定），缩到 16×16 灰度并归一化；
- *   ③ 和 public/data/avatar-desc.js 里的指纹比（透明格掩掉）。
- * 辅路：头像认不准的那一格，才用 tesseract 读它右边的名字兜底。
- *
- * 实测（1440×13448 的那张真图）：36 行全部切对；字典里有的角色 72/72 里
- * 认出 70 个（97%），剩下 2 个本来就是低置信度，交给 OCR / 手点。
- * ========================================================================= */
-
-/* ---- 识别库 / 语言包：本地 public/ocr/ 优先，没有就走 CDN ---- */
-const LOCAL = `${import.meta.env.BASE_URL}ocr/`
-const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
-const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
-const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const el = document.createElement('script')
-    el.src = src
-    el.async = true
-    el.onload = resolve
-    el.onerror = () => reject(new Error('加载失败：' + src))
-    document.head.appendChild(el)
-  })
-}
-
-let libTask = null
-
-async function hasLocal(file) {
-  try {
-    const res = await fetch(LOCAL + file, { method: 'HEAD' })
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
-async function loadLib() {
-  if (window.Tesseract) return window.Tesseract
-  if (!libTask) {
-    libTask = (async () => {
-      const src = (await hasLocal('tesseract.min.js')) ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
-      try {
-        await loadScript(src)
-      } catch (err) {
-        libTask = null
-        throw err
-      }
-      if (!window.Tesseract) {
-        libTask = null
-        throw new Error('识别库没起来（返回的不是脚本）')
-      }
-      return window.Tesseract
-    })()
-  }
-  return libTask
-}
-
-/* ---- 名字模糊匹配：OCR 出来的字可能是错的（玛微卡 → 玛薇卡） ---- */
-function editDistance(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1
-  const m = a.length
-  const n = b.length
-  let prev = new Array(n + 1)
-  let cur = new Array(n + 1)
-  for (let j = 0; j <= n; j++) prev[j] = j
-  for (let i = 1; i <= m; i++) {
-    cur[0] = i
-    let min = cur[0]
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
-      if (cur[j] < min) min = cur[j]
-    }
-    if (min > max) return max + 1
-    const t = prev
-    prev = cur
-    cur = t
-  }
-  return prev[n]
-}
-
-const clean = (s) =>
-  String(s || '')
-    .replace(/Lv\.?\s*\d+/gi, '')
-    .replace(/[（(][^）)]*[）)]/g, '')
-    .replace(/[^\u4e00-\u9fa5A-Za-z·]/g, '')
-    .replace(/[·・.]/g, '')
-
-function matchName(raw, names) {
-  const q = clean(raw)
-  if (q.length < 2) return null
-  let best = null
-  for (const name of names) {
-    const target = clean(name)
-    if (!target) continue
-    const d = editDistance(q, target, 3)
-    if (d > 3) continue
-    if (!best || d < best.d || (d === best.d && target.length > best.name.length)) best = { name, d }
-  }
-  if (!best) return null
-  const limit = best.name.length <= 3 ? 1 : 2
-  return best.d <= limit ? best.name : null
-}
-
-/* 相对图片宽度的几何比例（量自 1440 宽的米游社分享图） */
-const GEO = {
-  band: [0.085, 0.272],   // 切行用的取样带（第一列头像那一条）
-  col: [0.0847, 0.5188],  // 两列头像的左边
-  size: 0.1861,           // 头像方块边长
-  inset: 0.0111,          // 头像相对行顶的内缩
-  minRow: 0.104,          // 行高下限
-  minGap: 0.0139,         // 白缝高度下限
-  nameDx: 0.0278,         // 名字区相对头像右边的偏移
-  nameW: 0.24,
-  nameY: 0.012,
-  nameH: 0.05,
-}
-/* 判定「白纸」：够亮 + 够灰 */
-const isPaper = (r, g, b) => {
-  const mx = Math.max(r, g, b)
-  const mn = Math.min(r, g, b)
-  return mx > 232 && (mx - mn) / mx < 0.1
-}
-
-let descTask = null
-function loadDesc() {
-  if (window.AVATAR_DESC) return Promise.resolve(window.AVATAR_DESC)
-  if (!descTask) {
-    descTask = loadGlobalScript('data/avatar-desc.js', 'AVATAR_DESC').catch((err) => {
-      descTask = null
-      throw err
-    })
-  }
-  return descTask
-}
-
-/* 指纹：base64(int8 灰度) + 十六进制掩码 → Float32Array + Uint8Array */
-function decodeDesc(raw) {
-  const S = raw.s || 16
-  const Q = raw.q || 40
-  return (raw.items || []).map(([name, hex, b64]) => {
-    const bin = atob(b64)
-    const v = new Float32Array(S * S)
-    const m = new Uint8Array(S * S)
-    for (let i = 0; i < v.length; i++) {
-      v[i] = ((bin.charCodeAt(i) << 24) >> 24) / Q
-      m[i] = (parseInt(hex[i >> 2] || '0', 16) >> (i & 3)) & 1
-    }
-    return { name, v, m }
-  })
-}
-
-/* 一张图 → 每行两列的头像方块坐标 */
-function findCells(bmp) {
-  const W = bmp.width
-  const H = bmp.height
-  const tw = 360
-  const th = Math.max(1, Math.round((H * tw) / W))
-  const thumb = document.createElement('canvas')
-  thumb.width = tw
-  thumb.height = th
-  const tctx = thumb.getContext('2d', { willReadFrequently: true })
-  tctx.drawImage(bmp, 0, 0, tw, th)
-  const px = tctx.getImageData(0, 0, tw, th).data
-
-  const bx1 = Math.round(GEO.band[0] * tw)
-  const bx2 = Math.round(GEO.band[1] * tw)
-  const fr = new Float32Array(th)
-  for (let y = 0; y < th; y++) {
-    let paper = 0
-    let all = 0
-    for (let x = bx1; x < bx2; x++) {
-      const i = (y * tw + x) * 4
-      all++
-      if (isPaper(px[i], px[i + 1], px[i + 2])) paper++
-    }
-    fr[y] = paper / Math.max(1, all)
-  }
-
-  const minGap = Math.max(2, Math.round(GEO.minGap * tw))
-  const minRow = Math.max(8, Math.round(GEO.minRow * tw))
-  const gaps = []
-  let st = null
-  for (let y = 0; y < th; y++) {
-    if (fr[y] > 0.82 && st === null) st = y
-    if (fr[y] <= 0.82 && st !== null) {
-      if (y - st >= minGap) gaps.push([st, y])
-      st = null
-    }
-  }
-
-  const scale = W / tw
-  const size = Math.round(GEO.size * W)
-  const inset = Math.round(GEO.inset * W)
-  const cells = []
-  for (let i = 0; i < gaps.length - 1; i++) {
-    const a = gaps[i][1]
-    const b = gaps[i + 1][0]
-    if (b - a < minRow) continue
-    const y = Math.round(a * scale) + inset
-    for (let c = 0; c < 2; c++) {
-      cells.push({ x: Math.round(GEO.col[c] * W), y, size })
-    }
-  }
-  return cells
-}
-
-/* 切一格 → 16×16 归一化灰度 */
-function cellVec(bmp, cell, S, canvas, ctx) {
-  ctx.drawImage(bmp, cell.x, cell.y, cell.size, cell.size, 0, 0, S, S)
-  const d = ctx.getImageData(0, 0, S, S).data
-  const v = new Float32Array(S * S)
-  let mu = 0
-  for (let i = 0, p = 0; i < v.length; i++, p += 4) {
-    v[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]
-    mu += v[i]
-  }
-  mu /= v.length
-  let sd = 0
-  for (let i = 0; i < v.length; i++) sd += (v[i] - mu) ** 2
-  sd = Math.sqrt(sd / v.length) || 1
-  for (let i = 0; i < v.length; i++) v[i] = (v[i] - mu) / sd
-  return v
-}
-
-/* 认不准的格子 → 裁名字区放大 3 倍，交给 OCR */
-function nameCrop(bmp, cell) {
-  const W = bmp.width
-  const x = Math.round(cell.x + cell.size + GEO.nameDx * W)
-  const y = Math.round(cell.y + GEO.nameY * W)
-  const w = Math.round(GEO.nameW * W)
-  const h = Math.round(GEO.nameH * W)
-  const k = 3
-  const cv = document.createElement('canvas')
-  cv.width = w * k
-  cv.height = h * k
-  const ctx = cv.getContext('2d')
-  ctx.imageSmoothingEnabled = true
-  ctx.drawImage(bmp, x, y, w, h, 0, 0, cv.width, cv.height)
-  return cv.toDataURL('image/png')
-}
-
-/* 指纹比对：带掩码的平方差，越小越像 */
-function nearest(vec, desc) {
-  let b1 = { d: 1e9, name: '' }
-  let b2 = { d: 1e9, name: '' }
-  for (const r of desc) {
-    let s = 0
-    for (let i = 0; i < vec.length; i++) if (r.m[i]) s += (vec[i] - r.v[i]) ** 2
-    if (s < b1.d) {
-      b2 = b1
-      b1 = { d: s, name: r.name }
-    } else if (s < b2.d) {
-      b2 = { d: s, name: r.name }
-    }
-  }
-  return [b1, b2]
-}
-
-/* 头像认不准的判定：绝对距离太大，或者第二名咬得太紧 */
-const UNSAFE_D = 95
-const UNSAFE_GAP = 22
-
-/**
- * 识别一张米游社角色图。
- * @param {File|Blob} file
- * @param {string[]} names 角色名白名单（字典里的角色）
- * @param {(p:{stage:string,value:number})=>void} onProgress
- */
-export async function recognizeCharacters(file, names, onProgress) {
-  const bmp = await createImageBitmap(file)
-  const desc = decodeDesc(await loadDesc())
-  const S = 16
-  const canvas = document.createElement('canvas')
-  canvas.width = S
-  canvas.height = S
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-
-  const cells = findCells(bmp)
-  if (cells.length < 4) {
-    bmp.close?.()
-    throw new Error('没找到角色卡片 —— 要用米游社「分享角色图」生成的那张长图')
-  }
-  const found = new Set()
-  const unsure = []
-
-  /* 1) 头像比对 */
-  for (let i = 0; i < cells.length; i++) {
-    if ((i & 15) === 0) onProgress?.({ stage: 'match', value: i / Math.max(1, cells.length) })
-    const [b1, b2] = nearest(cellVec(bmp, cells[i], S, canvas, ctx), desc)
-    if (!names.includes(b1.name)) continue
-    if (b1.d <= UNSAFE_D && b2.d - b1.d >= UNSAFE_GAP) found.add(b1.name)
-    else unsure.push({ cell: cells[i], guess: b1.name })
-  }
-
-  /* 2) 拿不准的，用名字兜底 */
-  let text = ''
-  /* 拿不准的太多 = 这张图多半不是分享图 / 被裁过，别一格一格 OCR（会慢到没边） */
-  if (unsure.length && unsure.length <= 24) {
-    try {
-      const T = await loadLib()
-      const worker = await T.createWorker('chi_sim', 1, {
-        workerPath: (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
-        corePath: (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
-        langPath: (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
-        logger: (m) => {
-          if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
-        },
-      })
-      try {
-        await worker.setParameters?.({ tessedit_pageseg_mode: '7' })
-        const parts = []
-        for (let i = 0; i < unsure.length; i++) {
-          onProgress?.({ stage: 'ocr', value: i / unsure.length })
-          const { data } = await worker.recognize(nameCrop(bmp, unsure[i].cell))
-          parts.push(data.text || '')
-          const hit = matchName(data.text || '', names)
-          if (hit) found.add(hit)
-        }
-        text = parts.join('\n')
-      } finally {
-        worker.terminate?.()
-      }
-    } catch {
-      /* OCR 起不来就算了：头像那一路的结果照样能用 */
-    }
-  }
-
-  bmp.close?.()
-  onProgress?.({ stage: 'done', value: 1 })
-  return { names: [...found], text }
-}
->>>>
-<<<<
-  }
-  return out
-}
->>>>
-### src/views/GiftSet.vue
-<<<<
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript, loadGiftSetData, recognizeCharacters } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
-const KEY_OWNED = 'genshin_homeworld_gift_sets_owned_v1'
->>>>
-<<<<
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
-
-const KEY_OWNED = 'genshin_homeworld_gift_sets_owned_v1'
->>>>
-### src/views/GiftSet.vue
-<<<<
-  ElMessage.success('已重置')
-}
-
-/* ---------------- 米游社角色图导入 ---------------- */
-const importOpen = ref(false)
-const importInput = ref(null)
-const importing = ref(false)
-const importProgress = ref(0)
-const importResult = ref([])
-const importPicked = ref([])
-
-function openImport() {
-  importResult.value = []
-  importPicked.value = []
-  importProgress.value = 0
-  importing.value = false
-  importOpen.value = true
-}
-
-function toggleImportPick(name) {
-  const i = importPicked.value.indexOf(name)
-  if (i >= 0) importPicked.value.splice(i, 1)
-  else importPicked.value.push(name)
-}
-
-async function onImportImage(e) {
-  const file = e.target.files?.[0]
-  e.target.value = ''
-  if (!file) return
-  importing.value = true
-  importProgress.value = 0
-  try {
-    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
-    const list = charDescNames.value.slice()
-    const res = await recognizeCharacters(file, list, (p) => {
-      /* 先头像比对（快），拿不准的才走 OCR */
-      if (p.stage === 'match') importProgress.value = Math.min(0.6, p.value * 0.6)
-      else if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.6 + p.value * 0.35)
-    })
-    if (!res.names.length) {
-      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
-      return
-    }
-    importResult.value = list.filter((n) => res.names.includes(n))
-    importPicked.value = importResult.value.slice()
-    ElMessage.success(`认出 ${res.names.length} 个角色`)
-  } catch (err) {
-    ElMessage.error('识别失败：' + (err?.message || '未知错误'))
-  } finally {
-    importing.value = false
-    importProgress.value = 1
-  }
-}
-
-function applyImport(mode) {
-  const picked = sanitizeOwned(importPicked.value.slice())
-  if (!picked.length) return
-  const next = mode === 'replace' ? picked : sanitizeOwned([...owned.value, ...picked])
-  owned.value = next
-  saveOwned()
-  charCollapsed.value = true
-  importOpen.value = false
-  ElMessage.success(mode === 'replace' ? `已替换为 ${picked.length} 个角色` : `已加入 ${picked.length} 个角色`)
-}
-
-onMounted(async () => {
-  try {
-    const data = await loadGiftSetData()
->>>>
-<<<<
-  ElMessage.success('已重置')
-}
-
-onMounted(async () => {
-  try {
-    const data = await loadGiftSetData()
->>>>
-### src/views/GiftSet.vue
-<<<<
-              <el-text size="small" class="ah-text-muted ah-text-gap">{{ owned.length }}</el-text>
-            </template>
-            <div class="grid gap-2">
-            <div class="flex items-center gap-2">
-              <el-input
-                v-model="charSearch"
-                placeholder="搜索角色"
-                aria-label="搜索角色"
-                clearable
-                class="min-w-0 flex-1"
-                autocomplete="off"
-                spellcheck="false"
-              >
-                <template #prefix>
-                  <el-icon><Search /></el-icon>
-                </template>
-              </el-input>
-
-              <el-button class="shrink-0" title="从米游社角色图导入" @click="openImport">
-                <el-icon class="mr-1"><Upload /></el-icon>
-                <span>导入角色图</span>
-              </el-button>
-            </div>
-
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
-              <el-check-tag
->>>>
-<<<<
-              <el-text size="small" class="ah-text-muted ah-text-gap">{{ owned.length }}</el-text>
-            </template>
-            <div class="grid gap-2">
-            <el-input
-              v-model="charSearch"
-              placeholder="搜索角色"
-              aria-label="搜索角色"
-              clearable
-              autocomplete="off"
-              spellcheck="false"
-            >
-              <template #prefix>
-                <el-icon><Search /></el-icon>
-              </template>
-            </el-input>
-
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
-              <el-check-tag
->>>>
-### src/views/GiftSet.vue
-<<<<
-      </template>
-    </el-dialog>
-
-    <!-- 米游社角色图导入 -->
-    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
-      <div class="grid gap-3">
-        <el-text size="small" class="ah-text-muted ah-text-block">
-          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。按头像比对，认不准的才读名字；全程在本机完成，图片不会上传。
-        </el-text>
-        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
-        <el-button type="primary" :loading="importing" @click="importInput?.click()">
-          {{ importing ? '正在识别…' : '选择图片' }}
-        </el-button>
-        <el-progress v-if="importing" :percentage="Math.round(importProgress * 100)" :stroke-width="6" />
-        <template v-if="importResult.length">
-          <el-text class="ah-text-ink font-semibold">认出 {{ importResult.length }} 个角色（点掉不要的）</el-text>
-          <div class="grid max-h-[40vh] grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2 overflow-y-auto">
-            <el-check-tag
-              v-for="name in importResult"
-              :key="name"
-              :checked="importPicked.includes(name)"
-              class="ah-gift__char"
-              :title="name"
-              @change="toggleImportPick(name)"
-            >
-              <span class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted">
-                <span aria-hidden="true">{{ name.charAt(0) }}</span>
-                <img v-if="charAvatar.get(name)" :src="charAvatar.get(name)" alt="" class="absolute inset-0 size-full object-cover" />
-              </span>
-              <span class="text-[11px]">{{ name }}</span>
-            </el-check-tag>
-          </div>
-        </template>
-      </div>
-      <template #footer>
-        <el-button @click="importOpen = false">取消</el-button>
-        <el-button :disabled="!importPicked.length" @click="applyImport('merge')">合并到已有</el-button>
-        <el-button type="primary" :disabled="!importPicked.length" @click="applyImport('replace')">替换全部</el-button>
-      </template>
-    </el-dialog>
-  </el-container>
-</template>
-
->>>>
-<<<<
-      </template>
-    </el-dialog>
-
-  </el-container>
-</template>
-
->>>>
 ### package.json
-<<<<
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "prebuild": "node scripts/avatar-desc.mjs"
-  },
-  "dependencies": {
-    "@element-plus/icons-vue": "^2.0.0",
->>>>
-<<<<
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@element-plus/icons-vue": "^2.0.0",
->>>>
-### package.json
-<<<<
-    "@tailwindcss/vite": "4.3.3",
-    "@vitejs/plugin-vue": "^5.2.0",
-    "tailwindcss": "4.3.3",
-    "vite": "^6.0.0",
-    "pngjs": "^7.0.0",
-    "sharp": "^0.35.6"
-  }
-}
->>>>
 <<<<
     "@tailwindcss/vite": "4.3.3",
     "@vitejs/plugin-vue": "^5.2.0",
@@ -616,28 +32,105 @@ onMounted(async () => {
   }
 }
 >>>>
+<<<<
+    "@tailwindcss/vite": "4.3.3",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "tailwindcss": "4.3.3",
+    "unplugin-vue-components": "^32.1.0",
+    "vite": "^6.0.0"
+  }
+}
+>>>>
+### vite.config.js
+<<<<
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import tailwindcss from '@tailwindcss/vite'
+
+export default defineConfig({
+  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
+     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
+     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
+  base: process.env.SITE_BASE || '/adventurer-handbook/',
+  plugins: [vue(), tailwindcss()],
+  build: {
+    outDir: 'dist',
+    target: 'es2020',
+>>>>
+<<<<
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import tailwindcss from '@tailwindcss/vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
+
+export default defineConfig({
+  /* 唯一不能写错的东西。GitHub Pages 的项目页挂在 /adventurer-handbook/；
+     换到根域名（EdgeOne / Cloudflare 之类）时，构建环境里设 SITE_BASE=/ 即可，
+     代码不用动 —— 和主仓库 genshin-guide 同一套写法。 */
+  base: process.env.SITE_BASE || '/adventurer-handbook/',
+  plugins: [
+    vue(),
+    /* 按需引入 Element Plus：模板里用到哪个组件就只打进哪个，样式跟着进。
+       全量 app.use(ElementPlus) 会把 80 多个组件和整份 CSS 全打进来（约 1 MB）。 */
+    Components({ resolvers: [ElementPlusResolver()] }),
+    tailwindcss(),
+  ],
+  build: {
+    outDir: 'dist',
+    target: 'es2020',
+>>>>
+### src/main.js
+<<<<
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import { createApp } from 'vue'
+import App from './App.vue'
+import { router } from './router.js'
+>>>>
+<<<<
+import 'element-plus/theme-chalk/dark/css-vars.css'
+/* 用到的两个「函数式」API 不在模板里，样式要自己引 */
+import 'element-plus/es/components/message/style/css'
+import 'element-plus/es/components/message-box/style/css'
+import { createApp } from 'vue'
+import App from './App.vue'
+import { router } from './router.js'
+>>>>
+### src/main.js
+<<<<
+  showFatal(err?.stack || err?.message || String(err))
+}
+
+app.use(ElementPlus)
+app.use(router)
+app.mount('#app')
+
+>>>>
+<<<<
+  showFatal(err?.stack || err?.message || String(err))
+}
+
+app.use(router)
+app.mount('#app')
+
+>>>>
 
 == NEWS ==
 
 == DELETES ==
-public/ocr
-public/data/avatar-desc.js
-scripts
 
 == CHECKS ==
-! test -e public/ocr
-! test -e scripts
-! test -e public/data/avatar-desc.js
-! grep -rq 'tesseract' src/
-! grep -rq 'recognizeCharacters' src/
-! grep -q 'prebuild' package.json
-! grep -q 'sharp\|pngjs' package.json
-! grep -q '导入角色图' src/views/GiftSet.vue
-! grep -q 'importOpen' src/views/GiftSet.vue
-grep -q '搜索角色' src/views/GiftSet.vue
-grep -q 'charAvatarUrl(item, cfg)' src/views/GiftSet.vue
-grep -q '\^(旅行者|奇偶)' src/views/GiftSet.vue
-grep -q 'export function charAvatarUrl' src/composables/useData.js
-grep -q 'export function loadGlobalScript' src/composables/useData.js
-node -e "const p=require('./package.json');if(!p.scripts.build||p.scripts.prebuild)process.exit(1);if(!p.dependencies.vue)process.exit(1);console.log('依赖干净')"
-node -e "const s=require('fs').readFileSync('src/composables/useData.js','utf8');if(s.split('\n').filter(Boolean).length>90)process.exit(1);if(!/charAvatarMap/.test(s))process.exit(1);console.log('useData 只剩取图')"
+grep -q 'unplugin-vue-components' package.json
+grep -q 'ElementPlusResolver' vite.config.js
+grep -q 'Components({ resolvers' vite.config.js
+! grep -q "import ElementPlus from 'element-plus'" src/main.js
+! grep -q "element-plus/dist/index.css" src/main.js
+! grep -qE '^app\.use\(ElementPlus' src/main.js
+grep -q 'message/style/css' src/main.js
+grep -q 'message-box/style/css' src/main.js
+grep -q 'dark/css-vars.css' src/main.js
+node -e "const p=require('./package.json');if(!p.devDependencies['unplugin-vue-components'])process.exit(1);if(!p.dependencies['element-plus'])process.exit(1);console.log('依赖 ok')"
+
+# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 ep-ondemand → compare → Merge。
