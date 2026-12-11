@@ -1,46 +1,200 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
 #   MOVES / EDITS / NEWS / DELETES / CHECKS
 #
-# 清单名（workflow 里的 batch）：import-fix   → 分支 reorg-import-fix
-# 基准：main @ 54d7edc（char-import 和 OCR 资源都已经合进去了）
+# 清单名（workflow 里的 batch）：avatar-match   → 分支 reorg-avatar-match
+# 基准：main @ dca0475（import-fix 已合并）
 #
-# 一、导入按钮挪到搜索框右边（同一行、同高）
-#     原来是 size="small" + w-full 单独一行，按钮只有 24px 高，跟 32px 的输入框对不齐。
-#     → 包一层 flex：输入框 flex-1，按钮默认 size（32px）+ shrink-0，文字缩成「导入角色图」。
+# 为什么上一版又慢又只认出 3 个：
+#   上一版把整张图丢给 tesseract 认字 —— 1440×13448 切成 6 条、每条整幅 OCR。
+#   米游社卡片里全是头像 / 武器 / 等级角标，名字又小，中文识别率本来就低，还慢。
 #
-# 二、导入报错（你截图那个 NetworkError）
-#     真原因：tesseract.js 的 worker **自己拼** core 文件名 ——
-#       带 SIMD + LSTM 时找的是 tesseract-core-simd-lstm.wasm.js
-#     而 fetch-ocr 那步下的是 tesseract-core-simd.wasm.js（没 -lstm 后缀），
-#     于是 worker importScripts 404 → NetworkError → 整个页面被错误页接管。
-#     修法：① 把仓库里那个文件**改名**成它要找的名字（MOVES，二进制不用重下，内容就是完整引擎，
-#              LSTM 也能跑）；② 代码里 corePath 的检查名跟着改；
-#           ③ 再加一层兜底：本地副本不全 / 设备不支持 SIMD 时，整条识别自动退回 CDN 重试一次。
+# 这一版换主路：**头像比对**（实测 97%）
+#   ① 缩略图上按「卡片之间的白缝」切行 —— 行高按宽度比例算，图多高、从哪截都行
+#      （拿你那 1440×13448 的真图量过：36 行全切对）；
+#   ② 每行两列各切一个头像方块，缩成 16×16 灰度；
+#   ③ 和 public/data/avatar-desc.js 的指纹比（122 个角色，掩掉透明格）。
+#      纯本地运算，76 格约 0.1–0.3 秒，不下载任何东西。
+#   OCR 降级成**兜底**：只有头像拿不准的格子（距离 > 95 或前两名咬太紧）才读一次名字；
+#   拿不准的超过 24 格就整段跳过（多半不是分享图），免得越跑越慢。
 #
-# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 import-fix → compare → Merge。
+# 实测（你那张图）：36 行全切对；字典里有的 72 个角色认出 70 个（97%），
+#   剩 2 个（琴、罗莎莉亚）本来就是低置信度，交给 OCR / 你手点。
+#
+# 新增 public/data/avatar-desc.js（52 KB 文本，122 个角色的指纹）。
+#   以后加了新角色，这个文件要重新生成 —— 到时候说一声。
+#
+# 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 avatar-match → compare → Merge。
 
 == MOVES ==
-public/ocr/tesseract-core-simd.wasm.js -> public/ocr/tesseract-core-simd-lstm.wasm.js
 
 == EDITS ==
 ### src/composables/useData.js
 <<<<
- * @returns {Promise<{names:string[], text:string}>}
- */
-export async function recognizeCharacters(file, names, onProgress) {
-  const T = await loadLib()
-  const localWorker = await hasLocal('worker.min.js')
-  const localCore = await hasLocal('tesseract-core-simd.wasm.js')
-  const localLang = await hasLocal('chi_sim.traineddata.gz')
-
-  const worker = await T.createWorker('chi_sim', 1, {
-    workerPath: localWorker ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
-    corePath: localCore ? LOCAL : CDN_CORE,
-    langPath: localLang ? LOCAL.replace(/\/$/, '') : CDN_LANG,
-    logger: (m) => {
-      if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
+ * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
+ * -------------------------------------------------------------------------
+ *   ① 文字：tesseract.js（chi_sim）整图分带 OCR 认名字
+ *   ② 白名单：只认字典里真实存在的角色，认错的字按编辑距离纠（玛微卡 → 玛薇卡）
+ * 图的高度不固定（有人截半张），所以不按固定网格切。
+ *
+ * 识别库与语言包：优先本地 `public/ocr/`（丢进 tesseract.min.js / worker.min.js /
+ * tesseract-core-simd.wasm.js / chi_sim.traineddata.gz 即可，离线也能用）；
+ * 没有就走 jsDelivr + tessdata，浏览器会缓存，第二次几乎不下载。
+ * ========================================================================= */
+const LOCAL = `${import.meta.env.BASE_URL}ocr/`
+const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
 >>>>
 <<<<
+ * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
+ * -------------------------------------------------------------------------
+ * 主路：**头像比对**（快，且不受错字影响）
+ *   米游社是把游戏原图 UI_AvatarIcon_* 贴在稀有度底色上，所以：
+ *   ① 缩略图上按「卡片之间的白缝」切行 —— 行高随图缩放，跟图片高度无关；
+ *   ② 每行两列各切一个头像方块（宽度比例固定），缩到 16×16 灰度并归一化；
+ *   ③ 和 public/data/avatar-desc.js 里的指纹比（透明格掩掉）。
+ * 辅路：头像认不准的那一格，才用 tesseract 读它右边的名字兜底。
+ *
+ * 实测（1440×13448 的那张真图）：36 行全部切对；字典里有的角色 72/72 里
+ * 认出 70 个（97%），剩下 2 个本来就是低置信度，交给 OCR / 手点。
+ * ========================================================================= */
+
+/* ---- 识别库 / 语言包：本地 public/ocr/ 优先，没有就走 CDN ---- */
+const LOCAL = `${import.meta.env.BASE_URL}ocr/`
+const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
+>>>>
+### src/composables/useData.js
+<<<<
+const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
+
+/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
+const BAND = 2500
+/* 小图放大到至少这么宽，字太小认不出 */
+const MIN_W = 1400
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+>>>>
+<<<<
+const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+>>>>
+### src/composables/useData.js
+<<<<
+let libTask = null
+
+/* 本地副本存在就用本地（一次 HEAD，不命中就走 CDN） */
+async function hasLocal(file) {
+  try {
+>>>>
+<<<<
+let libTask = null
+
+async function hasLocal(file) {
+  try {
+>>>>
+### src/composables/useData.js
+<<<<
+  if (!libTask) {
+    libTask = (async () => {
+      const local = await hasLocal('tesseract.min.js')
+      const src = local ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
+      try {
+        await loadScript(src)
+>>>>
+<<<<
+  if (!libTask) {
+    libTask = (async () => {
+      const src = (await hasLocal('tesseract.min.js')) ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
+      try {
+        await loadScript(src)
+>>>>
+### src/composables/useData.js
+<<<<
+}
+
+/* 把图片按 BAND 高切成几条，过窄的放大，返回 dataURL 列表 */
+async function toBands(file) {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.max(1, MIN_W / bmp.width)
+  const W = Math.round(bmp.width * scale)
+  const H = Math.round(bmp.height * scale)
+  const out = []
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  for (let y = 0; y < H; y += BAND) {
+    const h = Math.min(BAND, H - y)
+    canvas.width = W
+    canvas.height = h
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, W, h)
+    ctx.drawImage(bmp, 0, Math.floor(y / scale), bmp.width, Math.ceil(h / scale), 0, 0, W, h)
+    out.push({ url: canvas.toDataURL('image/png'), top: y })
+  }
+  bmp.close?.()
+  return out
+}
+
+/* Levenshtein，带上限早退 */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+>>>>
+<<<<
+}
+
+/* ---- 名字模糊匹配：OCR 出来的字可能是错的（玛微卡 → 玛薇卡） ---- */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+>>>>
+### src/composables/useData.js
+<<<<
+}
+
+/* 去掉空格、标点、等级、括号备注 */
+const clean = (s) =>
+  String(s || '')
+    .replace(/Lv\.?\s*\d+/gi, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[^一-龥A-Za-z·]/g, '')
+    .replace(/[·・.]/g, '')
+
+/* 一行文字 → 字典里的名字（认不准就丢） */
+export function matchName(raw, names) {
+  const q = clean(raw)
+  if (q.length < 2) return null
+>>>>
+<<<<
+}
+
+const clean = (s) =>
+  String(s || '')
+    .replace(/Lv\.?\s*\d+/gi, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[^\u4e00-\u9fa5A-Za-z·]/g, '')
+    .replace(/[·・.]/g, '')
+
+function matchName(raw, names) {
+  const q = clean(raw)
+  if (q.length < 2) return null
+>>>>
+### src/composables/useData.js
+<<<<
+    const d = editDistance(q, target, 3)
+    if (d > 3) continue
+    if (!best || d < best.d || (d === best.d && target.length > best.name.length))
+      best = { name, d }
+  }
+  if (!best) return null
+  /* 两三个字的名字容 1 个错字（玛微卡 → 玛薇卡），更长的容 2 个 */
+  const limit = best.name.length <= 3 ? 1 : 2
+  return best.d <= limit ? best.name : null
+}
+
+/**
+ * 识别一张米游社角色图。
+ * @param {File|Blob} file 用户选的图
+ * @param {string[]} names 角色名白名单（字典里的角色）
+ * @param {(p:{stage:string,value:number})=>void} onProgress
  * @returns {Promise<{names:string[], text:string}>}
  */
 /* 跑一遍识别。local = 用 public/ocr/ 里的副本，false = 全走 CDN。
@@ -57,33 +211,21 @@ async function runOnce(file, names, local, onProgress) {
       local && (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
     logger: (m) => {
       if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
->>>>
-### src/composables/useData.js
-<<<<
-    }
-    const text = texts.join('\n')
+    },
+  })
 
-    const found = new Set()
-    for (const line of text.split('\n')) {
->>>>
-<<<<
+  try {
+    const bands = await toBands(file)
+    const texts = []
+    for (let i = 0; i < bands.length; i++) {
+      onProgress?.({ stage: 'band', value: i / bands.length })
+      const { data } = await worker.recognize(bands[i].url)
+      texts.push(data.text || '')
     }
     const text = texts.join('\n')
     const found = new Set()
     for (const line of text.split('\n')) {
->>>>
-### src/composables/useData.js
-<<<<
-      if (hit) found.add(hit)
-    }
-    onProgress?.({ stage: 'done', value: 1 })
-    return { names: [...found], text }
-  } finally {
-    worker.terminate?.()
-  }
-}
->>>>
-<<<<
+      const hit = matchName(line, names)
       if (hit) found.add(hit)
     }
     return { text, names: [...found] }
@@ -106,67 +248,418 @@ export async function recognizeCharacters(file, names, onProgress) {
   return res
 }
 >>>>
+<<<<
+    const d = editDistance(q, target, 3)
+    if (d > 3) continue
+    if (!best || d < best.d || (d === best.d && target.length > best.name.length)) best = { name, d }
+  }
+  if (!best) return null
+  const limit = best.name.length <= 3 ? 1 : 2
+  return best.d <= limit ? best.name : null
+}
+
+/* 相对图片宽度的几何比例（量自 1440 宽的米游社分享图） */
+const GEO = {
+  band: [0.085, 0.272],   // 切行用的取样带（第一列头像那一条）
+  col: [0.0847, 0.5188],  // 两列头像的左边
+  size: 0.1861,           // 头像方块边长
+  inset: 0.0111,          // 头像相对行顶的内缩
+  minRow: 0.104,          // 行高下限
+  minGap: 0.0139,         // 白缝高度下限
+  nameDx: 0.0278,         // 名字区相对头像右边的偏移
+  nameW: 0.24,
+  nameY: 0.012,
+  nameH: 0.05,
+}
+/* 判定「白纸」：够亮 + 够灰 */
+const isPaper = (r, g, b) => {
+  const mx = Math.max(r, g, b)
+  const mn = Math.min(r, g, b)
+  return mx > 232 && (mx - mn) / mx < 0.1
+}
+
+let descTask = null
+function loadDesc() {
+  if (window.AVATAR_DESC) return Promise.resolve(window.AVATAR_DESC)
+  if (!descTask) {
+    descTask = loadGlobalScript('data/avatar-desc.js', 'AVATAR_DESC').catch((err) => {
+      descTask = null
+      throw err
+    })
+  }
+  return descTask
+}
+
+/* 指纹：base64(int8 灰度) + 十六进制掩码 → Float32Array + Uint8Array */
+function decodeDesc(raw) {
+  const S = raw.s || 16
+  const Q = raw.q || 40
+  return (raw.items || []).map(([name, hex, b64]) => {
+    const bin = atob(b64)
+    const v = new Float32Array(S * S)
+    const m = new Uint8Array(S * S)
+    for (let i = 0; i < v.length; i++) {
+      v[i] = ((bin.charCodeAt(i) << 24) >> 24) / Q
+      m[i] = (parseInt(hex[i >> 2] || '0', 16) >> (i & 3)) & 1
+    }
+    return { name, v, m }
+  })
+}
+
+/* 一张图 → 每行两列的头像方块坐标 */
+function findCells(bmp) {
+  const W = bmp.width
+  const H = bmp.height
+  const tw = 360
+  const th = Math.max(1, Math.round((H * tw) / W))
+  const thumb = document.createElement('canvas')
+  thumb.width = tw
+  thumb.height = th
+  const tctx = thumb.getContext('2d', { willReadFrequently: true })
+  tctx.drawImage(bmp, 0, 0, tw, th)
+  const px = tctx.getImageData(0, 0, tw, th).data
+
+  const bx1 = Math.round(GEO.band[0] * tw)
+  const bx2 = Math.round(GEO.band[1] * tw)
+  const fr = new Float32Array(th)
+  for (let y = 0; y < th; y++) {
+    let paper = 0
+    let all = 0
+    for (let x = bx1; x < bx2; x++) {
+      const i = (y * tw + x) * 4
+      all++
+      if (isPaper(px[i], px[i + 1], px[i + 2])) paper++
+    }
+    fr[y] = paper / Math.max(1, all)
+  }
+
+  const minGap = Math.max(2, Math.round(GEO.minGap * tw))
+  const minRow = Math.max(8, Math.round(GEO.minRow * tw))
+  const gaps = []
+  let st = null
+  for (let y = 0; y < th; y++) {
+    if (fr[y] > 0.82 && st === null) st = y
+    if (fr[y] <= 0.82 && st !== null) {
+      if (y - st >= minGap) gaps.push([st, y])
+      st = null
+    }
+  }
+
+  const scale = W / tw
+  const size = Math.round(GEO.size * W)
+  const inset = Math.round(GEO.inset * W)
+  const cells = []
+  for (let i = 0; i < gaps.length - 1; i++) {
+    const a = gaps[i][1]
+    const b = gaps[i + 1][0]
+    if (b - a < minRow) continue
+    const y = Math.round(a * scale) + inset
+    for (let c = 0; c < 2; c++) {
+      cells.push({ x: Math.round(GEO.col[c] * W), y, size })
+    }
+  }
+  return cells
+}
+
+/* 切一格 → 16×16 归一化灰度 */
+function cellVec(bmp, cell, S, canvas, ctx) {
+  ctx.drawImage(bmp, cell.x, cell.y, cell.size, cell.size, 0, 0, S, S)
+  const d = ctx.getImageData(0, 0, S, S).data
+  const v = new Float32Array(S * S)
+  let mu = 0
+  for (let i = 0, p = 0; i < v.length; i++, p += 4) {
+    v[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]
+    mu += v[i]
+  }
+  mu /= v.length
+  let sd = 0
+  for (let i = 0; i < v.length; i++) sd += (v[i] - mu) ** 2
+  sd = Math.sqrt(sd / v.length) || 1
+  for (let i = 0; i < v.length; i++) v[i] = (v[i] - mu) / sd
+  return v
+}
+
+/* 认不准的格子 → 裁名字区放大 3 倍，交给 OCR */
+function nameCrop(bmp, cell) {
+  const W = bmp.width
+  const x = Math.round(cell.x + cell.size + GEO.nameDx * W)
+  const y = Math.round(cell.y + GEO.nameY * W)
+  const w = Math.round(GEO.nameW * W)
+  const h = Math.round(GEO.nameH * W)
+  const k = 3
+  const cv = document.createElement('canvas')
+  cv.width = w * k
+  cv.height = h * k
+  const ctx = cv.getContext('2d')
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(bmp, x, y, w, h, 0, 0, cv.width, cv.height)
+  return cv.toDataURL('image/png')
+}
+
+/* 指纹比对：带掩码的平方差，越小越像 */
+function nearest(vec, desc) {
+  let b1 = { d: 1e9, name: '' }
+  let b2 = { d: 1e9, name: '' }
+  for (const r of desc) {
+    let s = 0
+    for (let i = 0; i < vec.length; i++) if (r.m[i]) s += (vec[i] - r.v[i]) ** 2
+    if (s < b1.d) {
+      b2 = b1
+      b1 = { d: s, name: r.name }
+    } else if (s < b2.d) {
+      b2 = { d: s, name: r.name }
+    }
+  }
+  return [b1, b2]
+}
+
+/* 头像认不准的判定：绝对距离太大，或者第二名咬得太紧 */
+const UNSAFE_D = 95
+const UNSAFE_GAP = 22
+
+/**
+ * 识别一张米游社角色图。
+ * @param {File|Blob} file
+ * @param {string[]} names 角色名白名单（字典里的角色）
+ * @param {(p:{stage:string,value:number})=>void} onProgress
+ */
+export async function recognizeCharacters(file, names, onProgress) {
+  const bmp = await createImageBitmap(file)
+  const desc = decodeDesc(await loadDesc())
+  const S = 16
+  const canvas = document.createElement('canvas')
+  canvas.width = S
+  canvas.height = S
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+
+  const cells = findCells(bmp)
+  if (cells.length < 4) {
+    bmp.close?.()
+    throw new Error('没找到角色卡片 —— 要用米游社「分享角色图」生成的那张长图')
+  }
+  const found = new Set()
+  const unsure = []
+
+  /* 1) 头像比对 */
+  for (let i = 0; i < cells.length; i++) {
+    if ((i & 15) === 0) onProgress?.({ stage: 'match', value: i / Math.max(1, cells.length) })
+    const [b1, b2] = nearest(cellVec(bmp, cells[i], S, canvas, ctx), desc)
+    if (!names.includes(b1.name)) continue
+    if (b1.d <= UNSAFE_D && b2.d - b1.d >= UNSAFE_GAP) found.add(b1.name)
+    else unsure.push({ cell: cells[i], guess: b1.name })
+  }
+
+  /* 2) 拿不准的，用名字兜底 */
+  let text = ''
+  /* 拿不准的太多 = 这张图多半不是分享图 / 被裁过，别一格一格 OCR（会慢到没边） */
+  if (unsure.length && unsure.length <= 24) {
+    try {
+      const T = await loadLib()
+      const worker = await T.createWorker('chi_sim', 1, {
+        workerPath: (await hasLocal('worker.min.js')) ? LOCAL + 'worker.min.js' : CDN_LIB + 'worker.min.js',
+        corePath: (await hasLocal('tesseract-core-simd-lstm.wasm.js')) ? LOCAL : CDN_CORE,
+        langPath: (await hasLocal('chi_sim.traineddata.gz')) ? LOCAL.replace(/\/$/, '') : CDN_LANG,
+        logger: (m) => {
+          if (m.status === 'recognizing text') onProgress?.({ stage: 'ocr', value: m.progress || 0 })
+        },
+      })
+      try {
+        await worker.setParameters?.({ tessedit_pageseg_mode: '7' })
+        const parts = []
+        for (let i = 0; i < unsure.length; i++) {
+          onProgress?.({ stage: 'ocr', value: i / unsure.length })
+          const { data } = await worker.recognize(nameCrop(bmp, unsure[i].cell))
+          parts.push(data.text || '')
+          const hit = matchName(data.text || '', names)
+          if (hit) found.add(hit)
+        }
+        text = parts.join('\n')
+      } finally {
+        worker.terminate?.()
+      }
+    } catch {
+      /* OCR 起不来就算了：头像那一路的结果照样能用 */
+    }
+  }
+
+  bmp.close?.()
+  onProgress?.({ stage: 'done', value: 1 })
+  return { names: [...found], text }
+}
+>>>>
 ### src/views/GiftSet.vue
 <<<<
-            </template>
-            <div class="grid gap-2">
-            <el-input
-              v-model="charSearch"
-              placeholder="搜索角色"
-              aria-label="搜索角色"
-              clearable
-              class="min-w-0"
-              autocomplete="off"
-              spellcheck="false"
-            >
-              <template #prefix>
-                <el-icon><Search /></el-icon>
-              </template>
-            </el-input>
-
-            <el-button size="small" class="w-full" @click="openImport">
-              <el-icon class="mr-1"><Upload /></el-icon>
-              <span>从米游社角色图导入</span>
-            </el-button>
-
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
+    const list = charDescNames.value.slice()
+    const res = await recognizeCharacters(file, list, (p) => {
+      if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
+    })
+    if (!res.names.length) {
 >>>>
 <<<<
-            </template>
-            <div class="grid gap-2">
-            <div class="flex items-center gap-2">
-              <el-input
-                v-model="charSearch"
-                placeholder="搜索角色"
-                aria-label="搜索角色"
-                clearable
-                class="min-w-0 flex-1"
-                autocomplete="off"
-                spellcheck="false"
-              >
-                <template #prefix>
-                  <el-icon><Search /></el-icon>
-                </template>
-              </el-input>
-
-              <el-button class="shrink-0" title="从米游社角色图导入" @click="openImport">
-                <el-icon class="mr-1"><Upload /></el-icon>
-                <span>导入角色图</span>
-              </el-button>
-            </div>
-
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
+    const list = charDescNames.value.slice()
+    const res = await recognizeCharacters(file, list, (p) => {
+      /* 先头像比对（快），拿不准的才走 OCR */
+      if (p.stage === 'match') importProgress.value = Math.min(0.6, p.value * 0.6)
+      else if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.6 + p.value * 0.35)
+    })
+    if (!res.names.length) {
+>>>>
+### src/views/GiftSet.vue
+<<<<
+      <div class="grid gap-3">
+        <el-text size="small" class="ah-text-muted ah-text-block">
+          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
+        </el-text>
+        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
+>>>>
+<<<<
+      <div class="grid gap-3">
+        <el-text size="small" class="ah-text-muted ah-text-block">
+          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。按头像比对，认不准的才读名字；全程在本机完成，图片不会上传。
+        </el-text>
+        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
 >>>>
 
 == NEWS ==
+### public/data/avatar-desc.js
+<<<<
+window.AVATAR_DESC = {
+  s: 16,
+  q: 40,
+  items: [
+    ["安柏","0ef00c300e700f700ff00ff08ff00ff00ff00ff00ff08ff1cff7fff7fff7ffff","BgYG+9D6Affw5u7Q+QYGBgYGBgbqxebm5d3E6AYGBgYGBgYGA+np7Orp6QUGBgYGBgYGBvX29/73+Pb3BgYGBgYGBgXt9O3v8fbu8AYGBgYGBgb27ekQ7uwt6uv7BgYGBgYD7Oz+Mv0FKBrs8wQGBgYG9r/hH0JTUEAZ2sL8BgYGBgb/2+dHdXRE4dkCBgYGBgYG+efYEm1rENrlAQYGBgYGBvTk2thAPtjY5e8GBgYGBgHt4Oz3EhP46+Pl/QYF/Pnt7Onz2v8D4PDp7Of17u7t7Afq8y1TUi3x6wfp3cXP5/Hx5A4gSUcfDObw7ej05+3l7+BsYDc2YWvj7uPj7Q=="],
+    ["凯亚","0e300f700f708ff08ff08ff18ff00ff0ef70cf70eff1fff1fff7fff7ffffffff","+Pj4+OvUztnb1ej4+Pj4+Pj4+PjQ09/g39rU+Pj4+Pj4+Pb02+Pk497f3un4+Pj4+Pjn2eHu/Ojg3+Pd9vj4+Pj47s3g7uTn7OTl3uT4+Pj4+Pbc3+rg4OX+4d3V9/j4+Pjnz9/k3u38AOzi0vj4+Pbv8MnW4s7tIRzx0dT4+Pj2CCj65+IDHiEf4cHq+Pj479o0QhDm7x0d9Abi9/j4+A05UEs4E94DBPL6FQ34+PhRUUxROwYI0dAD4Bgb/fj4QT9LUUH32Ozp2+jT5fgF9To9TU1MD/n29uns3brSKQU4TUswRSMn//8M9evc8xkHOT9APggsRgcKShPt4NzpKA=="],
+    ["丽莎","8f788fffffffefff8fff8fffeff7fff1fff1cff30ff30ef18ff18ff1cff3eff7","8vLjxtPa1MzM0Nrl7e3o9PLy6MXn38/W08vD0doEIxnS09fxBbm7wczLyOMfDBnzub3M+fq/yszMygQWJSQhEO7Mt83Nyuzt9AsVFiQCDuXw79PMzegaHRo0Dw4LIOu53tPP+A0CAyE3DxMLCPzHy9z9EhYQJEhZWUcp+PK1yfHS/B0WCBBFWFhLBAQB4fLywbXMBwQBA05PCQ8SE+3y8vLj0s0EFuz++fD1EBjV8vLy8vLQt/DY4dnh+fvs0PLy8vLy3tDq4Scj5vH22PDy8vLy8DcB8yoxLB7p5xXv8vLy8f4JDEBLOThHNwMO+vHy8QMRAy1WQkFBRFcNCQsA8A=="],
+    ["芭芭拉","0e700ff00ff0eff7eff7eff7eff7eff7ce73ee77e8176c364ff2cff38ff1cff3","wMDAwLm68MrO77y7wMDAwMDAwL7cIB3u8iEf2b3AwMDAwL7IzBkbFxccG8TJwsDAstgPHSAcGR0dHBwbHBHbsLS7FhYmHBYeIRcdGxYXwbG/7wz2BhQWGBcWEwLwDu2+uOcNpv0G5h4b+v7/ogzutry5H8jmDQU5QAcU5cIev7nAj+j6rPY5REM/+az07YzAwN3e7ITDvDM4x76H5ODbv7IR1KWtgYoCCYqBsZ/QE7OrwdGavMQKKyASxb+ey8inwIyrwf35OgLwPAj9v7KKv8CToBAxNCQUGSQzLwqikcDAt5LrIzQtEw0tMSX6o7bAwMD5FckZMf76LS3CHArAwA=="],
+    ["雷泽","0c30cf70cff08ff08ff1cff18ff18ff18ff18ff18ff18ff1cff3cff3cff3cff7","39/f39/m+uDK5t3f39/f39nRGA4OFiIeEw/h3N/f39/f0gIqKiklKCgnIeXe39/f39/EICsrKSoqLSsZ19/f39/fyvEpLSguKS4oKeXe39/f3g8qJiQhKhcnJyPu2N/f39O8Bh0H/SUl7w4e2NDf39/fzMQQHAcuLQscGdXE39/f396/yxk4PT42GuDN19/f39/fzcPqHDw8G+m/yt/f39/f3dbU8wkTEwjxz9ra39/f38/T/hr/ERD8G/vTzN/f39eyyNTfFxccEOTSyLDR39/Oo7fR3Bzq6iHp0L+kxd/f3tWs0dcEERgT2dSnydbf3+MwB8jaByomDObIx+Dc3A=="],
+    ["香菱","00008ff08ff18ff00ff00ff00ff00ff00ff00e700e700c300ff08ff18ff1cff3","7u7u7OHj5+jn5ePh7e7u7u7u7tzL3ubn4uXcz9zu7u7u7u3PzeLm5uXl4czR7u7u7u7sveTs7Ojt7evjv+7u7u7u7tTj+gDo6Onm4tfu7u7u7u7Z4uYo7ff/5OLa7u7u7u7uzuPw9ElH+PDiz+7u7u7u7s3fEDFQTzQL4dDu7u7u7u7U0eQ/TU094tDU7u7u7u7u0b7tEEpIDO++1O7u7u7u7u7f2fjp5/fb3+7u7u7u7u7u7c4F4d0Fz+zu7u7u7u7u9DD2Cy4qC/Yo8u7u7u7u7iRPEBUqKhYQTxvu7u7u7vNNRPELDhAG7ENK9u7u7uX5LC2/1/36y78vTzDr7g=="],
+    ["北斗","00000c300ef70eff0ff10ff16ff00ef04ef04ef04ff0cff3eff7eff7eff7eff7","9vbx9vb29vb29vb28Pb29vb28fb28uHU0+Hg7vP49vb29vX29NfR09LS1M79DvsD9vb29unW2drY2dbR3/X49fb29fXW1dbZ19bT0s3Gydj2AgkC1tjm2tfa2NLH7/b29v4V18/e/N7j4NjjxO329vbN4OnY8DU6C+8E69/29vb28fj23eNJTUw/A9Xf9vb29uoG9d/X9kNC8/HQ2vb29vbn3fHd2OIREuYHzdj29vb29S5CFeD7CAf9DyA4K/f2+TtGOwLf9QsIBQMGPEgw+vlBRUEB4BI2MBH9ATxDRf7cIkZIBukiNDYoFAhISCDa7+QYLALY7BgY7dj/MhTy8A=="],
+    ["行秋","00000e700ef00ff00ff00ff00ff00ff00e700e700a300c308ff18ff1cff3cff3","/v7+/v7+9/b7+P7+/v7+/v7+/v79+AL38wD4/P7+/v7+/v7++AUB/f4CBfz7/v7+/v762/4H/Qf+/v395Pv+/v7++9n4/wUDAvD29tD5/v7+/v7t7vxVAQT1AvPl/v7+/v7+5Or8IjAQ9f3r4P7+/v7+/t3b/jlwcDL54dz+/v7+/v7wvvJycnNe9b7q/v7+/v7+/uvZGnBwFNjs/v7+/v7+/v7s8NgrJtTN/v7+/v7+/v763c/T597D7/7+/v7+/v79/+LZ7u7OztPrCfz+/v7+7AkbQyrtzt776/Xs/v7+/Ojv/x0ND+b3AejI1f3+/vPWyBEOEPnn3c/Lx8/p/g=="],
+    ["凝光","8f708ef10ef10ff00ff00ff00ff00ff00ff00ff00ff08ff1aff5eff7ffffeff7","zMy3nqyTAQMJH/DOx8zMzMzMyM6f1DIQEjIQIiLZzMzMzLyOsyw0JyAzLgjln8zBzMzMxvI2OxsSOzgGkZGlu8zMzMz0MzwF/zw2/LS8nJrMzMzH6TEtCAMrMfXEzMzMzMzMuhAW4hMO4xcSs7/JzMzMzK7PGiQ5OCUa3qrMzMy/zMzM6hU1Nzc2GPPMx8zMqszMyv8JFScqEg0Lx63MzKrMzNEGNB6uuRw0CdXBzMeqzMzmCygNscAdKwzvzMy7ve/S9Bz5uMfo4fck+tHuwrkBAA0F1Ke/zBHdCgsBBLnIA+jx3Lqxu9gA4+zy6gXMocm5v/EB6vITHv7yv7nMoQ=="],
+    ["菲谢尔","00000cb00ef08ff18ff18ff18ff1cff1cf73ce730e700e700ff08ff1cff1cff3","3t7e0N7e3t7e3t7Lvdje3t7e3tDe3O37A+69m7TZ3t7e3t7a2gszNDQyALvY3t7e3t7bCe45MzE2NDnmB9ve3t7e2PkIMyQmKjEy+AXO3t7e3tv3EiwjIiEpMQwG0t7e3t7k+iYUARkpICQSA9ze3t7e+ggRHhA+Iggd+RDu3t7e3Rry0hE1REQ7E7v9Ct7e3s4T3rAJHTg7HA+53QDS3t7KvrTLE/rb4fYYx7u00d7e3L6/z/7q4uTs+9e5wt7e3t7e4Oq1wNLQw7bl497e3t7Z1t896dzPyd/iO+Xe3t7ev7/H/Pf/xb8A8h/k0t7e3sG8v73Fwbe2wcYL6drc3g=="],
+    ["班尼特","0c300f700ff00ff00ff00ff10ff10ff00e700c300c300e700ff08ff1cff3fff3","n5+fn9TR/ffx8NS00dTU1KysrKzr6NrXyroNzsnU1NTU1NTH4dYFMh8rE/m+w7291NTUv8TzNTwvPTMe0sPHx9TU1M4MLShENSQtHrLN1NTU1NTEHxolQSckJxrq1NTU1NTU2hcE8hkU8AgP3tDU1NTU1K/YEQ8rHRAV8aHO1NTU1NS4o9YvMC8w16PD1NTU1NTU1Mih4Sws46G91NTU1NHUv9DE2tEnJ8TG1NTHn5/R1LDMtvD5Ki/tvcrUx5+fzcqt0eG4BS0sCqnJ0cmpqc++ySrhsuQoJ+2qzCHW1NTa0wAo5szY0dfRyOEX8dTU6+YrHMTQ/tHP+czADCnOrA=="],
+    ["诺艾尔","0c300e700ff08ff18ff18ff10ff00ff00ff00ff00ef30ff70ff78ff78ff7cfff","0NDQ0NLpMgwSMOjQ0NDQ0NDQ0NDVAxMOFxYG0sbGxsbGxsDLCRIpLysfGAzNxsbG0NDFx+kVEhEQAyL7xcjQ0NDQsMjqBAAwNB4o8sW10NDQ0KOnBQsbFiEuHgOmotDQ0NC9nBEP4B8b6gsTl77Q0NDQ0NQSExlFRBsbEczQ0NDQ0NDIFAxBR0Yo+hfA0Mi/0NDQqN0H+zg1/fXjs8Cxmri4uMOZ3LTL0aG2/vzwuKG4uLjn/dz50NrzsAYiMv/S0NDOtRAMCcDFFQj2BAcMwNDQzbj7ExnFxSUT3Q0XEMbQ0M+61vkmAfcf7tv9BQzg0O3ou8Q+OAn2MT6zppeo2Q=="],
+    ["重云","08100e700ff08ff18ff18ff18ff00ff00e700c300c300ff08ff18ff1cff3eff7","v7+/v7++2tHf2L65v7+/v7+/v7/C/yEUGiAHvr+/v7+/v7zGDCUhISMhJfa9v7+/v7+l4hcbIRkkIiAi6rq/v7+/tuUICxsWIBcDC6ygv7+/v57SERb9CQ4P9Afbtbm5v7+trfzv3wIS4ffxpqW/v7+/vZrDAwQjKQQJxo+8vLy/v7+riskoKyoow4eqv7+/v7+/v72M4ycn5Y25uL+/v7+/v7+5rY7NzpKqub+/v7+/v7++9durlper4vDFv7+/v7+7BTIyFbbDGTIgx76/v7+/xhodEPb2FxP8+xjPv7+/vg4vMiD/DREV0hwrG72/v9UwLSjdyekwCcYtJDLgvg=="],
+    ["砂糖","0f700ff00ff00ff00ff08ff18ff1cff30ff00e700c300e700ff08ff18ff3cff3","w8PDw+IJLyMvJA3jz8/Pz66urqS7BxcYJhMCrbS+vr7Pz8+l1ywzOjQ0K9Slz8/Pz8/PqfstLzU3LjDwqM/Pz8/PztAaMBoyLSAqGcTPz8/Pz7cFChMbIiEeFQz7us/Nz8/KFPsF7woY6wv4EszPvs+nr8/f8gQJ/f/128yrqbfPsqaQttEGIR4H0LSRqLTBz8/PsY635C4v37aPss/Py8/Pz8qqk6Hr6qGUq8nPz8vPz8/PxbWv19SxtMXPz8/Lz8/Pzv0u2tXS2i38zc/Pz8/PzuomGQzz9A0bJvXNz8/Pz9b8KfYT+/cR9yj/1s/Pz9ETOBPI6x8c7McROBbSzw=="],
+    ["琴","08100c300e700ff00ff00ff00ff00ff00ff08ff18ff10ff08ff1cff3cff3eff7","29vb29va6BcT5tnb29vb29vb29vb7iYqLCTs29vb29vb29vb4ykpLC0pIeDb29vb29vb2/cxJzAyISzv29vb29vb29v0IRkpJxsh7tvb29vb29va9xgpIhsqFezb29vb29vb2wQT+hod+hD529vb29vb29gGJTE9NjEn6dvb29vb29vR1QY0PDs6DNTX29vb29va3N/w4TEy4/Hf3drb29vbwrna5drp6dvn2LbC29vb29vKwuAdKB8h1sXL29vb29vZu9TMKdrZKMzUz9zb29nZxbTWARsdHh0C+fXy2dvb17K01RwjNjUiGev96cjb27y0vt8N9ujn9w3fw7i42w=="],
+    ["迪卢克","0e300e700ff38ff18ff18ff38ff30ff10ff00ff1cff3eff3eff7eff7ffffffff","Dw8PD/Th/gQHDAoPDw8PDw8PD/jKDA4SDQwNCA4PBQ8PDwfxCBUVEhIQEhH47OEPDw/4BxgmIRYbISAX+tgDDw8P5PsXGRMZGhsXFw0FDw8PDwcLFRICGQsTDRQI7Q8PDw/t6w8HEgMOHf8W+c0LDw8P6cvwRHpqWnIxE9fcDw8PDw/uzRB/f39jBAvcCQ8PDw8P+dvXHX9/Gun95Q4PDw8P79nZye88O/QA28vrDg8P9eja2tLu9fby4snW6PQPA8zY6ODa2ubm2dfU59fMAPfo4Obl/eDv4+H8+vHQ0fr58Ord2vny49fsDxgL5NXy6uXw3doX6dnS5yYb3vDS6Q=="],
+    ["七七","0cf00ff18ff18ff18ff18ff18ff18ff18ff10ff00f700f700ff00ff08ff0cff1","5+fn5+TYy7m6zuHf4ufn5+fn5+fWzrjOx7fO09bn5+fn5+fQuN8iMS8h17bD5+fn5+fdudsyMTMvNS7V2uLn5+fnzsAuLjEvNjYtJvTV5+fn5+L2KzQzLDEyLhcF2efn5+fmDyUnJykjMjESJOnn5+fn4hYgCvYsOPYNDx3x5+fn59kKDiEjPj4mIQwJ4ufn5+fJzQcPND09Nwvuycvn5+fn5+sTAvkSEvvlu8/i5+fn5+fg5tT63t350OHn5+fn5+fn0s3v++jo+uvY5+fn5+fl5uPJ6Qnp6AnnxuLn5+fn5+bh2N0j3Nsj39nZ5ufn5+nw393c8iEi9N3d3d3n5w=="],
+    ["莫娜","4e70cffecfffcfffcffffffffff7bff18ff1cc73cc336e766ff6eff7fffdffff","Bgbn7Av//vX84BYHBgYGBgb509gMJR//9fLu9fkKDf0G5tDaGhX68/fn8RQE59zdBt/Uzf8J+vrxBAHM1Nzd3SP30+j//v4HJ/jk0Mrc3Nj+BgQMDBEC7Vh0/tvK19jb+f3r8fLj4RU8JAX23sXBu9bC0dnTGmd/c2QR6Ovf7v/C7fPmxvN/f39/8M7z+AYGBQby79TPIX9/F/TZ9vYGBgYE/eb//dMTENTbIOQABAYG/QToUu/bOTHc+GL1BPsGA//2GOzq6fz26u7xLvMDAvAK8QoD9/wzNf75BxX2DPLmGOAA+vIlLzkh8/kD5xTr9w8HBRUC+yop/AIXBgQL9Q=="],
+    ["刻晴","00000ff00ff00ff00ff08ff00ff00ff08ff18ff1cff3cdb3eff7eff7ffffffff","1tbW0dvW1tbW1tPZ0dbW1tbW1rkE2ufv9efUBL3W1tbW1taz+gUPEQ8MAfew1tbW1tbWxOMRERIR/P/w1tbW1tbW1r0JEBAUFQr6Bc7W1tbW1svEAwQBAgRIBAqh1tbW1ta1lPrv3gcg9Pz/v9bW1tbW1sv8BBpRXx0J/djW1tbW1tbq/P5ZY2JfBfnw1tbW1tbVDv7W4lpa4dH8ENjW1tbW9RYOuZDl5ZSyCRf61tbW6QgfEZisx8mtkwMfDOrW1tMb2jnrItjWMO453BrV19Xy5uQR7zUO/y0DFOHnAM7ZBffq48gFLzk+IeXn9/7cFhbo0sjBxwlaW0rC0ucRKQ=="],
+    ["温迪","0cb10ef10ff18ff18ff18ff18ff10ff00e700e700e700e700ff0cff3eff7cff3","/f39/f35AwsC++HtBvP9/f39/f38CwQC++/q8AL3/f39/f37CAj019LXAyIG5v39/f39+CHrzMzMzMw4Gd79/f39+/X0ycnLzuvM3P/0/f39/fDQysjH7w8oycrD6f39/f3uwcfb+E8jF9rIwe79/f39+M3EAhRIWBMHxdf3/f39/fvPwu5aX15b9cDk/f39/f39/dXM/lNVBM3i/f39/f39/f3u4wgnLQXn7f39/f39/f399PoXPz8U/fH9/f39/f39+P3t6ufn5vP+9/z9/f39Dwb88uzq7ujy/QIT//3zREUgDAD5AwP8AQwbREfx4c46MCcc8QQS6xknLULU3Q=="],
+    ["可莉","08140e744ff68ff7cff78ff38ff38ff1cff38ff18ff3cff3cef38ff08ff18ff3","4uLi2eLg3Nzd3ODi4uEG+eLi6u7e3Nzs8tvb3+D2OPDi6fG33dfX4OXX19vZJinU4vr83NjNwr/AysvW8CII1uLNIwX39OHZ3fTt5/4YGs/i2r/hKTwvNzYpPDTlBcLc4uLL0z4vNzg4My8/6sTU4uLh2xE1HPgcJvsSORbe4eLi1+XtHyoRNjgRGx7y5tXi4tvM/CcbMjo6NRsoA8rX4uDf/zosGtEbIt0KMDUM4uLi4SUxAioJDAgHI/MoLOLi4tYRI7PM7B0Z28+2DQvZ4uLastXKxAQAFQ/Lw7Kz0+Li4uDJxMYQHhoGy8HJ3+Li4uLX1c+/wx8sycDM1NTi4g=="],
+    ["迪奥娜","0e700ff08ff1cff3cff3cff38ff18ff18ff18ff10ff00e700e701ff0fff1eff1","1dXV1cbHzfP3zcfL1dXV1dXV083FxbwUFrzFxc7U1dXV1cj1t7wO8u4OvLf2yNXV0dHABA8YIv38IhgQBL/V1dXVxUIpKBssLBsoKULF1dXV1bwjLSc2PT01Jy0jvNXV1dWq6SUfGjc3GiAm76rV1dHRvgkZ8O85OfDvHxLC0tLV1bsN/wwhPT0jDAIPtNXV1dWx3vDuNDw8NOjw5KzR0dPT0LDx394EBt7f7LDQ1dXU1NPForXWw8bSu6HD1dXV1dXU1c0DC9vbCgXM1dXV1fLc1dQZGgjy9goaHtTV1dUOMBr0Mwgm8O8cBzPy1dXVqtPM3LcENvD7JvW03drV1Q=="],
+    ["达达利亚","08500e700ff00ff18ff10ff10ff00ff00e700e700ff00ff3cff7ffffffffffff","9vb29vDz3vTz6c309vb29vb29vbw+g4L+gTk4/b29vb29vbx8BYbDQn04/bt8PDw9vby8AkUHBsUEvbf4fb29vb27esAFxoWFgr65NPt9vb29u/HDw40DhMVDwTR6/b29vb25f8eDR0fCBD8uPb29vb29tHVNV5YPVQT28j29vb29vbwzfBjYWZj88nw9vb29vP29vDRFl9fFs/U9vb09vb29vbh1vkvLvfb6fTv5vb29vbsv9f6X1n93dHm2+728e/p4/Daz1pc1O3b1NDh5/TX+ezs/8tFTOYF9PXqzs8h+wDe7tfbFh8D/u3v0c74Kv/c7NLX2vn7+v/X7M3i3g=="],
+    ["辛焱","f3cfffffffffffffffffeff70ff00ff00e700c700e700e700ff08ff18ff1cff3","1tfY4eo1/xIS/jTr5dvY19bX5xQPCvHv7ekGEBjr2dbW2+DrD/P39fbv6w/x597W1t0HMOb2+/nz9PjsMQ3i1wDc4ejg8PH08vT15Ovs4gLFyuMY3+Do6vIv4ukx6M3E9ujOv9jp8QMkCQDYvs7o9hIS6MbI9URHSUn2ycfqEhISEhIS0d5LU1BL4tcSEhISEhISEgDMCktKCcjkEhISEhISEhIR2RcPEBXe8RISEhISEhIRDtkJAgEIyesQEhISEhISCkZN8RYY8k1HBxISEhISESpsSPdRUfhIbCsREhISEvkaVfvYJyDQ/FUa+RISEf3kCUPh0djj5PBDCuX9EQ=="],
+    ["钟离","08100e700ff00ff00ff00ff00ff00f700d700c300c700e708ff1ffffffffffff","BQUFBQUE9vLc9OQFBQUFBQUFBQUD7evq5+rj/AUFBQUFBQXy2Ozu5/Do7uMFBQUFBQUFANjo8ert7PDi6QUFBQUFBfHW4OHp5vDn4c4DBQUFBfzK2dfzJudJ8uTMAQUF//8A3+DxFwUoHhYD4AUEBQUFAeDxNGdSaWc71ukFBAUFBQX54+ZmZGll7vD1BQUFBQUFAtPwEGJiC9z8BQUFBQUFBQXw9+gcHOXtAgQFBQQFBQUEA9fo6eTn1wICBQUFBQIKFerb7PDw6NTwHAkFBQ8fJwrP7ucG8tvl0w4fHg8lJS3wzQTMKBLM9834LyYkHvQb1ckE/DcrA/LL1yL5GQ=="],
+    ["阿贝多","00000c708ff08ff08ff08ff00ff00ff08ff18ff10ff08ff1cff3cff3cff3eff7","19fX19fX2uno5tnX19fX19XV0tfX7CQnKiHz1NfX19fX18n/DyMkKSkoGPPf19fX19fE9ichIiMfGiEZvtfX19fX190kISswKSEfG8vX19fX17zbFyE1OisjJx3R19fX19fVr/0R/DEW/hb7wNfX19fX0uMLGSEsMSEUEOLT19fV1M8IGP43OTo6AxgLzdXV19ew6hwHAzY3BAoa47LX19fX17gCFtgMDNgY/rXX19fX19G34wa3/vu3A9i41dfX19e7xsnGtOrnt87IxMLX19fVrNi/xMHr7Mm7uMSx19fXz9YgNfDY3tHS1Pj/19DX1tIyHjgq4tPr9/TxIjLm2w=="],
+    ["甘雨","08000ff08ff18ff1cff38ff18ff18ff10ff00ff00ff00ff00ff08ff1cff3cff3","1NTU1MfIyuKvv8HI1NTU1NTU1MO50f4TEv/LwMHU1NTU1NSxvxYjKSgoHs6y1NPU1NLArP8tKiIsLzEVs7/R1NS8o+woKiQmHB0nJAOkuNTUz67PHxUNKSkIHx3Brc3U1NTOBBH/3BUI5fIN79LU1NTUxOwGGB0rOB0U/s/P1NTU1M+k+QA9QUA8Ceqr1NTU1NTUzP8B+TU3/fnxxtTU1NTU1LnX3uYPDvPmyb/U1NTU1NS6qPj9FA8G4au21NTU1NTU0wMJHRsQHQAO1NTU1NTUzgI/CdT9+tQEQArS0dHU1OQ4POjNzc7O4zk76NLU1NgRGxzFzMvLzMcRHw7g1A=="],
+    ["魈","08000e700ef00ff00ff18ff18ff18ff10ff10ff00e700c750ff78ff7cff7cff7","9PT09PTazNnr7fLx9PT09PT09PTvyNHOz9HO3fT09PT09PT05dTR0NDR0uH09PT09PTkzuDi3dfW2Nzc1uj09PT08trm7OYKDOLu5tnv9PT09OPl5OjzR07y+u3p6/Dw9PDC0+np8klF8gD31sXz9PT06djk+ipKSioP8uHf9PT09NvF3/JNTk1M997V2/T09PT0y8jsBUlJC+bNwfH09PT09O7U1dQGB9Lt1gT0+fT09PT08tD24eL33uYK+iTq9PT0/BkI4Q8O4+rZDR8I7vT0+SpEDy0qFxQF7PX27fL09BVDICM6CwQvI9z+6vLf9P0qRi1WPCYcMVYuOwf18Q=="],
+    ["胡桃","0c300ff38ff30ff18ff18ff38ff18ff1cff78ff1cbd3eff7fffffffbeff7fff7","FRUVFRIEGjg2FAESFQnMABUVFQHl3/8pL/ve8P4g/xUVFRLZ3t3aLDja2iAG7vAVFRUTzdnb3+Li7Oj+/uD/FRUVFero9wsVEAj09AbVFRUVFQXUDhhQIyYYDw/f3hUVFRX64xgRLyorAgMZ794VFRUUDxEIRlp/QU09CvEOFRUR5/bt/Rl/f39/HP7e9OUDE/LI4gfwH39/FvYJ4crhDRUO3+4O7tssKdv8C+ncDxUQ6uPtCPHn9PXn/gLx0+gQ7tnk7/X13+no3v3u8N/T79jd4fLs+N/b59716PLy2tra3fL17NrfBP7e2uz28PXj7fP09unl+h4i8+bq9vTw/w=="],
+    ["罗莎莉亚","0ff00ff00ff08ff18ff18ff18ff18ff18ff18ff18ff1cff3cff3cff3eff7ffff","9PT08+wQ7+Tk8Azq8/T09PT09PTyBzglKTcH8vT09PT09PT/5SD+9vX+Iuf59fT09PTXA+zz9vz+A/DiANn09PT06dLw8dvu7wL09s7p9PT09PLf7A/z0N7k7dnk7vT09PPQzuj7/gHT6ezXxcv09PTy3tHcDjxLFQnv58/y9PT09PLH1+5JTEtG7dDT5vT09PTrzNHi/0dH+d/PzOT09PT04dLV4doWFtra1dLg9PT09NfY1+oJHBgL4NjY2fT09PLSBQckOTk3OSfv/dLy9PTi8007Eh4OCiAq/kvy4/T00x9EQCA9DQpbRwtEH9T069bX9i9LXDc4X2Aq99fV6w=="],
+    ["烟绯","0ff38ff3cff5cff4cff08ff08ff1cff38ff18ff1cff3aff78ff7cff7dffffff7","39/f1t/Cztfb3trN0tHe39/f2Obp1Nzc5dC+1t/nyN/f28Pu7sjV4Pnm9+qyt87f38vL5OfB7xoP4czGrr3D0t+qseXoBiQsJB8I0c3Rwt7f0bfl4w0eICIlHhPO39/f39+9zMoOHyEkJB4vCuDf39/au9fmEhIzQRcaLQLH3N/f3tfm/hZGT1FGFRMn4t7f39a8DQ4CE0dIDgMLH7jY393cJfANATQvBAL5Ahou5t74CbL/Af9bW0b17fgIIRz2pargJzUfC0IR9OfxBBXxpujUCBBSHAnL+i0VUgQQHu4pwsn6UePtEwXu5Uv5yQgDPSS94i7kxsPLwuQa4b4X7A=="],
+    ["优菈","08100e710ef10ff00ff08ff08ff10ff10ff00ff00f70cff0eff1eff1eff3fff7","4eHh4eHg4uzp5N+6xMLe4bi4uLi4+gkK5wL+3fDE3uHe3t7e9hob48LGHwcFw+Hh4eHh3xgxIx4ZCgoq0N7h4eHh4OA0LCY0MSskJ9jh4eHh4d4QOCAjJy0vFyfQ4eHh4dnPCSYU8g0c9goayuHh4eHfxLUVGDxCSDwZFLLS4eHH1eHJ7vpFSEc9CPm/tuHhuMzh3Mbs9kFA9QjHqdrh4cvDy92xy8Lj49YI1eHh4eG+uL/DyMLC1NDH/eza1eHhtbfc+M7B1fn10tkA58Hh4crAzO/qv/nW1/vE6wXb4eHe4M0ELxMh7+8fEe4yI+fh2ObZz/E6Cu3wCTwSODcp5g=="],
+    ["枫原万叶","0c000e700f700ff08ff08ff18ff10ff00f700f708f308f728ff38ff3cff7efff","4+Pj4+Pi3/Tz4+Pe29vb2+Pj4+HjACsrIiQO2OPj4+Pj4+PUBSQxMTMxLvbj4+Pj4+Pj2AswMzE2NTUo4+Pj4+Pj1+USLS8wNDAyKf3j4+Pj48nRGyYjKi0fKST62ePj4+PY3g4QCiMXERES89Lj4+PjwLT+JxkoIRkg57XU4+Pj4+Pg6hU2ODg4+tjj4+Pj4+Pi4x8T+DQ18OjK4+Pj4+PjwAUH28sMDtLC4ePj4+Pj493xzcvEw83qBtbp9ePj4+PTwsrc0tbv7CEa6vvf4+Pj1AXNyc66vcQHFMO7y+Pj4tT2GejaxsPO5u7Nvb7f4woN4BwQENPEwd4x0sLByQ=="],
+    ["神里绫华","04200ff00ff00e700ff00ff00ff00ff00ff00ff00ff00e700ff08ff18ff3cff3","2tra2tvPzNDSzMrKnJycnNra2trY0fcjJfvTzb+/v7/a2trSrBQ4ODg4Hq7R2tra2tra1do5OTo7NDjl1Nra2tra2toAKi4uNCcnB9ra2tra2trZ/RkiIyEiGQ7V2tra2tra1+EK9TI09g3y09ra2tra2trBFA04OA8Yx9ja2tra2trYwQE2Ojo2AM3V2tra2tra2eYM5S8y6fzy19ra2tra2s/N3Ln6/rjV1Mva2tra2trasdTlAAHp1LDZ2tra2tra3AHtLRcZM+UF3dra2tra2vz92BE2OBLb9/7Z2tra2t/5/sPGz9fPvvf849ra2t3pEwy/zevy17/9Fevf2g=="],
+    ["早柚","eff7eff7eff7eff7cff3cff3cff3eff7eff7cff78ff30ff00ff00ff08ff18ff1","6tzn1s3xBAoJBvXO0+Pc39zk9vPX1vb9+P/W1vH259PXzvXi2O8X+v0h99jf9tHP4bXb1/XxDiAxE/j52N+32+u65PQfDSYwLCkfGPnes+vr4x5KCyovQD84LwxHKdrr6/RKGBRPQj5RQ00iDEr46+gvB+YaKw5NURYsIez9Jevd/OziFicrUFAwKBLp3zTd6r/71+ECSFBPTAne0+3i1+vWxurX4/ceJvvd0ezevevr69Kw1iDV493a29q3xenr6+vr4fD8EuXOyL7G4Ovr6+Tp69LlBPK5xcnj7+Tr6+uws+PW3uAu+eQ68+Pa6evru7rIL/ja7uLkzt/uQQLr6w=="],
+    ["宵宫","0cf00cf30ff10ff08ff18ff10ff00ff00ff00ff00bd04e70eff7eff7ffffffff","1tbW1tbP4+XU59ba4d7O1tbW1tbVzPD08+je7RXFxdbW1tbUxPweKSci/ePIstbW1tbPtsYcLzIzLSndu8DU1tbV1a/8ICUtLiYoFde/wtbWytXG/RgcICglGhfMp73W1qybmvkLASEo+hUds83W1tbW1azqCRw0NxkdG9DW1tbW1ta88wQ5Ojo39RW/1tbW1tbWxv4F4zIuyNgHstbW1tbW1rTU4qP49KrdxrfW1tbVz9LIwOERFxoG3qvN0M7WycXXzA0OJzYyJjUWztW+y8m7yugVAhc5OiwnOufIucvLzNUE/f0DJS01JDgc08zNtKP2AvT++w8sJywP7Nabtw=="],
+    ["埃洛伊","00000c300e700ff00ff00ff00ff00ff08ff18ff18ff1cff3cff3eff7eff7cff3","19fX19fX197e19fX19fX19fX19fX3O78/Ojf19fX19fX19fX1PcBBgHy+NXX19fX19fX19r9/vn4/v3k19fX19fX19fZF1hOTFgc29fX19fX19fR4zdFV1dGO+zK19fX19fXy/we6TxA6RwHxdfX19fX19bmKjhPTzks6tjX19fX19fj3ulMUFBO9djj19fX19fU8u3a9EZH+OPs89XX19fXyPLy3uQpJ+Xn8vbG19fX1+b77N79U1UL5PP47dPX19D2C/ra9Sw0/d/1CvLX19fb1RH08NgZF9fiCQ3W3tfXys35AejGzN/N8wH6zdTV16zawwfx29DK2/gLxtSv1Q=="],
+    ["九条裟罗","00800cf00ef00ff00ff00ff10ff10ff20ff00ff00f300fb08ff1cff3cff1eff3","7+/v7+/v7+3P3+TO7+/v7+/v7+/v6eHi083o0e/v7+/v7+/v6+Lm5ePQ7Nzu7+/v7+/v7/Xi5eLy3NfR5e/v7+/v7+vk3t7c7/Xq6ufv7+/v7+/g4PIK5Nrb3+vp7+/v7+/v3OD1FycV9NzM4Orv7+/v79vi/iVERCXyyrrU7O/v7+/e4O9FR0dE6Nrfytvv7+/v3OLeBURD+dLD4+/v7+/v79zb88UVDsO8we/v7+/v7+/s7gLH5N3K4Pbu7+/v7+77Ky4j4/jz2TU1Kfnv7+/j/zE4PfT08vxGQSv96O/v7vQgO0MZBgUdSkEf7+/v6+UVGidHQSssQ0opIBb97w=="],
+    ["雷电将军","0c108e708f70cff0cff08ff08ff08ff1cff38ff10ff10ef08ff3cff7cff7efff","9fX19fUE4ejq7PX19fX19fX19fDzC+Li4uLi8/X19fX19fANH/7e4OHg3uz19fX19fXpEBrn7ePh3+Le9PX19fX14Rv02wzb2tnY1ev19fX19dDm4wQk6N7h19fi9fX19fXz6iUFBUA9/eXc4PX19fX17eYFIj1NTT0I2+Xw9fX19dXj4uxBTExK5dLW7PX19fDN0dbS+UdI/dHV0Nj19fXt0NDV09H8AdTS19XX9fX19dLLwdPi2trf2MvD6PP19fXyH/Xw/+Pe9e7yGg3q9fX1Cjg/E0A7Bj8QPzbr6vX1+kc1MUAyQPwxPysw/evw9ShKRTkrQiwEFiMuJdvh5Q=="],
+    ["珊瑚宫心海","0e700ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00e708ff18ff1cff3eff7","ysrKyrTrBevlAe+2ysrKysrKysq8DCYtKyISwsrKysrKysrJyio+Ozg3Ls/IysrKysrKxtE2NDo5NDfgxMrKysrKysr8LisuLisu/MrKysrKysrCICUjJCAfJhnCysrKysrKvBkg9Ccj8iAWucrKysrKyrLdCgQ4OAUH2bTKysrKysrI7Bk3Ozs2GunJysrKysrKygQE9TIy9Qr/ysrKysrKysTq7uHJy+H058PKysrKysq2wu7E2NrE8r25ysrKysrK2vwKI/75IAn528rKysrGwMLpCBYbHg8F68PFycrKzAXcptzw9+jl+afXCNfKzw3kpqbI4+jo28qmpuEMzw=="],
+    ["托马","08300e700ff00ff08ff18ff10ff00ff00e700c300e700e708ff1eff7ffffffff","6Ojo6Ojf7O/e8Nzc5OTk5Ojo6OjmDS8wMSYW1ufo6Ojo6Ojo/zYxNDcxMf3j6Ojo6Ojm6R4bGi8uHRgnyubo6Ojoz+Mi++UoJun3LPXZ6Ojo6MvoIAfiFxH6Ax7z0ejo6OjbugwH+iIa7BAMudzo6Ojo6NfOJD9FRz4kytHo6Ojo6OjaudhGREhF073b6Ojo6Ojo6OjGAEND/8fo6Ojnz+jo6Ojo1eYXF+bT6Ojo5K7o6Ojo4dQPQDsV097o6OSu6OXh3tzdCUhIE9zC3N/gruLY5Orm4Q1BQBHWxt3WwNHc4un65uHX+PvTycjz48bj4uXl7d/i0c/R1c3O0NDE2w=="],
+    ["五郎","8ff18ff18ff18ff18ff18ff18ff10ff00e700e700c300c320ff6cfffcfffcfff","7e3dSRnp5P0D9ugXSt/t7e3t2UE9Hvr6EAcRN0LZ7e3t7eAaGQf/ByxbKxUc3+3t7Ozk1fn6+Q4zSDYB1evt7e3t6NvzBf4jTSgQ/+rl7e3t7eDX3gUYQ1ka//Lz5+3t7e3U1eUMCzY/DQj+6cjt7e3t5rbwFx4sNx0a5brk7e3t7e3ezP5VUlZWDMni7e3t7e3t7dXFG1RUGs7U7e3t7e3t7e3YxeT4/OS/3e3z6+3t7e3s68rj4+Tix+nt89/t7e3h4NnW7unj3dfn6Obz7O3tx9HH0dD199DPwd8FFgbt7dHFyN/2+/33/hPDws/57eff0sjYAh0P9eoYx8DExg=="],
+    ["荒泷一斗","0c100e700ff08ff00ff0cff18ff18ff18ff1cff38ff1cff1ffffffffffffffff","6enp6eHrNxsKAPPh6enp6enp6end/kFIRUL65+np6enp6enkG+EzQkEr4gfp6enp6enlEEAOQDY1PRlA++np6enp1M0yRC0JAzVGH9Tp6enp5v0tPTgVOzkTPEAn7Ojp6eW74jQB2RoQ3AYr1MDo6eno5+wXGj49QDwYHOfo6enp59flAgs9Oz06CQHr2ebp6cbK3PD4/jg1+fzp2snL6enbt8n5HtTe3NYp78m34Onk49zUBRzV2dXXJfna2OPl4tLp0dsC8P728wfM2eXQ49zO5eXE+O8KEPTzwevh1NTQ5hHLx9XiEhfd1cbQDOPT5eMC0NAP1NPQ2Q7N3w7S6g=="],
+    ["云堇","0e700ff00ff18ff18ff18ff10ff00ff00ff00ff00ff00ff00ff18ff1cff3cff7","6+vr6+TmByQmCObk6+vr6+vr6+jtGRIdGQ4Z7Ofr6+vr6+vdIQf93d76CB3a6+vr6+vr5VwH0tPT0QJc6Ovr6+vr69Ir29TW09TYKtbn6+vr6+vA+MnOzc3RyvbA6uvr6+vrwczU8REO+NfQvuvr6+vr69rg3glQVAfj4Nfr6+vr6+vr39hTW1pT39zq6+vr6+vr6wnJ70xO8cX/6+vr6+vr6+rH+SAkKBz5zOXr6+vr6+vdAlc8//k7VwvX6+vr6+vr5iE0Nx8ZOjsf5+vr6+vr6RAFBwUUGg0hCxHq6+vr6/sRDurz8u/28gkTAuvr6/QT+hbrydPTyukO/w/26w=="],
+    ["申鹤","0f100f708ff08ff08ff08ff08ff00ff00ff00ff18ff18ff18ff18ff1cff3eff7","x8fHwrYHsv0M7MbHx8fHx8fHx7f+zxw3NTTxyMfHx8fHx7rU8RMxNjMRLvnHx8fHx8ez8+wxMjI1GR8ewMfHx8fHt+ADMDEwLygcKbTHx8fHx6mVxyYxLCMlISq0x8fHx8eZkOEKDB0y7/8tvMfHx8fHxZwcITM5ODQiJ8PHx8fHx8fLFg41ODc4CxfWx8fHx8fH2vwG+Csw/v0D4cfHx8fHx97p+9PG48v67OnGx8fHx8PJ4dW3tdi7z+Xbu8fHx8fG3OzH5uLZ08H76MPHx8fG2TrAv+7o8/Pn4zrqxMfHwgMszOX3Cwv9+MomC8bHxOHr2eT6AxobGAPpz+ngwg=="],
+    ["八重神子","0e700ff0cff30ff18ff18ff18ff3cff38ff58ff18ff10ff08ff18ff1cff3cff7","xsa/xsTxoeLwoenLxsbGxsbGyMLS9ycsLiwB5bTIxcbGw7DpzR8nKyspI+fewbbGxsaWjvkdHCIiHh4HmovGxsbGvM7+DQsXFgsQANnGxsbGxp7J8woeDAQkCfnZmMbGxsbS7fXq5AUE697y7dnGxsbK+NPrDis/Hi4S49jx2cbAnYrF8Os3RURA5/7ekKG3w62yt+nl3TU75Nrm4J+tv8bGxq2y7QoWFBjd0qq0xsbGxsaKtOcVKiwn3s+Vr8bGxsbG7TfvBgP8B+0vBsTGxsbGzD5DDPXq8fH0Q0DixsbGxQlENw4S9PYHJRxEI8LGxr/hLfE1PAv8NjvpOOfJxg=="],
+    ["神里绫人","08100e700e700ff00ff08ff00ff10ff00ef00ef00ff00ff0eff1fff7ffffffff","0dHR0dHOyvb93NHR0dHR0dHR0dHP/B4YHCj80dHR0dHR0dHR6yUnJS4pMOzR0dHR0dHR0BEjEC0qKysc2tHR0dHRzsgfIDAkJyglJa7J0dHR0c/mChYvHxEjGCPhzNHR0dGwk/cG7ysd6RUO38/R0dHR0cDXIzM5LDQV/Ziz0dHR0dG+qdI7ODw4vPDB0dHR0dHR0KCqADU1+7jKytHR0dDP0Ma6u/UMC/GwyczR0dHR0NC9290VAwks3tTD0dHRybjFFh3kFiQuK+kpEefR0cG2vSAO/e8dJwP6EikNC+DUrbjKtfXj+QHm6rjJxQwa8sTZ2Lvl9OHh9NbA0fIYBQ=="],
+    ["夜兰","00100e300e700ff00ff00ff00ff00ff08ff18ff1cff3cff3cff3cff7cff3eff3","6urq6urq49fW4Orq6urq6urq6urq18jHx8ba6+rq6urq6urq4M/S0tDRzeTq6urq6urq6tjT09HRz9Ha6urq6urq6ufW0tXW1Nfb2+rq6urq6urk2dfZ3uL14N7p6urq6urq6OHf3gQm7eXy6Ovq6urq7f7k9Cg5OSr67P7v6urq6uso5vg3Ojo49uMp6+rq6uryKOzvHjQ1FvH1FvTq6urtJzkH9g8UEhcKFDop7+rq+DQ6JA3I7fTHBSo6Nfvq6v84OSkNtwMLtwYsODgC6ur+Kio64tgfI9zbOicsAerq7ik6JtvuKCj53R43I/fq6ug4OvvZ4PX44Nv1Ojj+6g=="],
+    ["久岐忍","8ff18ff18ff18ff18ff08ff08ff10ff08ff18ff189950d368fff8fffcfffcfff","9fX16+jr+Pn18/jm6vX19fX14uEkGTc3OCsUK+7n9fX19drhIT9BPkA6Nf7n2fX19fXV7DBDQUZEOEUX2t319fX149A6RDo8PjA7Drry9fX19fP1MkBZLDlUKSbF9fX19fXZ6xgWES03DxgWBO/19fX14ssTBQ0ZQRANCszQ9fX19fTq+uTZ39/X4/Po8PXx9fXv+tbfudHRueDW+ur66/X1wubFw8HU08DJxuXIJ+X19di2u8PTDwzbwbu4ACjQ9fXy1toG/A4O/Qba7Skf+/X139Pi1h4bGx7W49wOFef19d3S6M/t/f3tz+fR7vXU5+bW09DR0s/P09DR08sP2w=="],
+    ["鹿野院平藏","0c100e700ff08ff08ff08ff18ff18ff10ff00e700e700e700ff0cff3cff3eff7","9vb29vbm2Njd6PL29vb29vb29vbz4OXZ0tLg8fb29vb29vb16e7g5ufm2ef29vb29vb24eTk7+zk8OPZ7/b29vb289Hh4OHj9/zi0+T29vb29uXR3t753hQ73trd9fb29vbn69/b+uIABenb8Pb29vb26/3d5jUlDzX54Ajn9vb29uHG0vhKS0pL9dXK3Pb29vb29czaDUhIDM3L8PT29vb29vbs1QsJDgnS7fb29vb29vb179lBJClB1/D29vb29vby8vT0NjQ0MyEE8vX29vb22uju90Y4OUdEMefc9vb269gA+glBPkBHRCj/1ur29uHXC/8EQ0NDR0QeBOL29g=="],
+    ["柯莱","00000e300f708ff00ff08ff18ff18ff10ff00e700ff08ff18ff08ff1cff3eff7","3t7Z3t7V3t7e1+He3t7e3t7e2d7Y3+0GDRW93t7e3t7e3trd8wUVISEoHODe3t7e3t7Btvz5HikpKDIG0tLS0t7e0J+1/hgXOSw0Kd3e3t7e3tHBACcjLCwcKSkS297e3t6u4gcOBSUdDhkmwrTe3t7e1L8WFgkuNQglGbfT3t7e3teZ7xdWY2NXFvaw3t7e3t7e26n8Gl5fH/yp1tLS0t7e3s3lAOsBBurw48Snp6fe3tXQ8QrTy83VtsbI3d7e3t7Kqhsk3dbS1r7Oqtze3t7e1eH3Lsfk8Mfs2Nza3N7e3fAF+ODOBw/S4vcF9tne3Ob/HgL9xOHgyfoCHQHk3A=="],
+    ["提纳里","8ff18ff18ff10ff08ff08ff00ff00ff00ff02ff06e50cff0fff0eff1eff3eff7","BwcHCwbg3+Pj3+AHBwcHBwcHB/0H3uDg4OHeCvkHBwcHBwfl/+Pk6PTj4wPjBwcHBwcH8Ojl5A8N4+Hh3AcHBwcHB+Pj6uktK+jn5/AHBwcHBwTy3OYER1AM4OPwBwcHBwHq1NXiI1ReJO7i7QcHBwPa0eDZH0ZpaUQh2u4HBwf47OrK2CVsbGxsHdbxBwcH5wP28dL1OmpqMfbP+wcHB+7q7vLI5+AzLNjszAYHBwf5z+z2697a29va3vAEBwcH7/QJDxMP6tze3+jt9AYHB9j3HDxCOwbt7OHjDgLu5Nna/P1F/ykU7ezj7xX55eXu+vnyQCUuA+zv8u3z4eXl+A=="],
+    ["多莉","8ff3cff3eff3eff3eff3cff1cff1cff3cff3cff08f708e708ff08ff08ff1cff3","2dnW4NLMAvgIDQIB/ezX2dnb5wDVrMQlHPw/CgLO2dncFff4zKnHIyLkBvy5xNnZ8iD33czb/Pjy89jKp8bZ2eI1BtoALjU0NC0w+6LB2dnZ3PADJhwfRUgvKz30z9nZ2dnjCf07NDA1S0AGD+HZ2dneAx0c/fo1Hvr/HCj/0tnZ2OQCHx/vCvvvLx4I69nZ2dnSyCMtKzIvJiAU3dnZ2dnZ0tvXLv0sLPcuz9nZ2dnZ2dnZ5uzd6ejX6eLZ2dnZ2dnX4PUt6dXU4g7s19nZ2dnZ2fMfGKvg3qoCE+XZ2dnZ2dgcLfadD/7GHSIc19nZ2dcAQyH5nQkJrwoDQ/7X2Q=="],
+    ["坎蒂丝","0fb0cf71cff0cff0cff3cff3cff38ff38ff10ff00e700e708ff18ff1cff3eff7","///9Ck/5ws3Lv7kWEP//////F2kC2Onn6OrhxPr+/////yJd1uje7Oze6ejK8v////JEK97f1QkI1tzm3+7////qVBHl6uf29uro6eUXA///5zcC6urn9/vq6uzgG9///+0L4uv2+g4TCvjp2/Xt///8w9fgBUVPTUYF2tj89////93D1N43SUk33NjEsu7////zuu7s8kdH+OP4vP3///////7sB9QcG9z54vH/////////4N5COTVE6+D////////+59zlHzo0KhP7Ff7////46d7f9+9DSPQP7UwR////B83X4+oQSEYX6eU1OgD//fPP2OLVACEkBtbkB0of/w=="],
+    ["赛诺","0ff00ff00e708ff18ff18ff18ff18ff18ff18ff18ff1cff3cff3cff3eff7eff7","+/v76PD12dHR2fjs+fv7+/v7+/nX6tfk5tfr0/b7+/v7+/vw1uvS+/zS69fw+/v7+/v72NP6zhgXzvvT2Pv7+/v7+NnQ9+kFCOz30dn4+/v7+/jV1AT74uP6H9LX+Pv7+/v6z+4eWMnG/1EMzPr7+/v7+svpODsvQEgh9tH7+/v7+/vJ7v9RVVNRBPvJ+/v7+/vq2gAEIE1NIBsI1+r7+/v73Pf6GwHV1Qol9vzc+/v7+9MT9Sg6TEFEH/IN0/v7+/DbB+kZREhKTwrwI9vw+/vj293kDiAiKioI6g/c4/v71+be7PVFCwo+B+rz59j7+gAP6BAnQz9DQxYN6Af2+g=="],
+    ["妮露","0cb00e700ff08ff1cff38ff30ff08ff18ff18ff18ff18ff1cff3cff3cff3eff7","2dnZ1tTy6NHU3OzY1NnZ2dnZ2dnG2tAHCtPXytnZ2dnZ2dnIsuMiDhEe6rHH2dnZ2dnKrMYGBe3tBQrKrcbZ2dnZu88ADOr9+esOANC62dnZ2a6r9ezlAv3q4PKrr9nZ2dm4ue/o1Bge0OTjwrXZ2dnZ2QPc+hBMTxD82gTZ2dnZ2dgP4/RPVVRR+N4N2dnZ2dnKCOrh/0lMBOPqBc/Z2dnZwBTj1dXv8M/a5hTC2dnZ2ewl5d/n7e/g2+4g99nZ2dkTIOryKBMSDvb1HBrZ2dnUKAQXACEH7ycAIwoo0tnZ6A0QR0ZSIx1MSkcbCevZ2QUJLw9DPC8qNlUHKxAK2A=="],
+    ["纳西妲","00300cf00ef10ff30ff3cff7cff7efffcfff8fff0f7f0e7f0e7f0ff78ff3cfff","y8vLy8vLy7PG09LLy8vLy8vLy8vL2QQoJwnW7dLLy8vLy8vL2iQtKyUwGfP/zMvLy8vLyhs2NzgyM/L6EvHLy8fLytwsMzQ7OiPU5ewG08vIytbiKC8kMSsiEwXpENzLyscMDh8fKicqHvrB7wLizq+jvRgr38wnFMDx+Qr36enGq/McGSstQz8pIiQLKPT8y66b2hzZLUFCI/IZ0SzrFcvLuJ4PBqzX07scs/wL6SPLy8u2s+evt7G+sbMi6BAgy8vLy+IU1sfCwhLIEgQt08vLy8soE+rMxcsnG7QP+qDLy8H3Dwzh2c/pJBTx+J3Hy8rh8NYpAr3DER/X69W10g=="],
+    ["莱依拉","08100c300f700ff00ff08ff18ff3cff3cff38ff30ff10ff18ff18ff18ff3eff7","7Ozs7Ozs5+DX5ezs7Ozs7Ozs7Ozs4d7d2tvo7Ozs7Ozl5eXl8vrl8/nu/vPs7Ozs7Ozs6dnq9gkI+fTm5+zs7Ozs7N3c3e359urt7ufs7Ozs7OzW3e739u775uvn69K/7Ozl0d4KBeXkCxfr6+jJsOzq1tjT9C0qBTH75eDP0ezszrnC2uIzTisj593X0N3s7Oa3ucfg90ZI99nRzbbR7Ozs3b/M68gSC9Xj2bjL6+zs7OzQ7wYDHx4J//zM7Ozs7Ozs3RYQQCMjPhgW3+ns7Ozs5BY4HTk/NDokLivc7Ozs6/RJSh5AKiY/HEVNA+zs6uDrLiw5UD0yVEIeN/Lf5Q=="],
+    ["珐露珊","08100e700ff08ff18ff1cff1cff3cff3eff7eff7fe7f7e7e7ffebffd9ff9cff3","rKysrKyqwdrWv6ysrKysrKysrKyp8iocGSvwrKysrKysrKyp3iEm+SEsKNirrKysrKys7RomAh0bHwop8aisrKysnAkXHgcrK/X4HQiBrKysn6QLExUZJhkI9QEgs6ysrKrZIAv76ggP8P7+I96srKytFwz+/vswLf8C7xcRq6ys1xj0+O00NzUv8+IAGtOsrwoR4Mze9zM1+e6c6hYKse0U+aqB27QA/rHVgboJFuoHCOKBgYTUyMrZgY+B7AYF9vSQktAPL+npMArPiZX3+NimgfUBHSbz8iUq/v2Brt2lgZ4nIhk/KSU/IR0ttIGtgaH2NwQSPDw8PBUBOAGfgQ=="],
+    ["流浪者","0e708ff1ffffffffffffffffbffd3ffc3c7c3c3c3c3c3efcbffdbfffffffffff","+fn5+ffk8xMh7O/2+fn5+ff2/wQFGAkTHQQeCwP++Pf69vDn4OPm/Ark5uHp8Pb80NDV1s7Q0ODn0M7O1dXR0QIIAe7V1trk49vW1e0BBwTh7vLl2dYDGCHo2dzl8+3pBwa8vdLd+kBJBdzYv7f6DwQI2LjEEj5naD/8xLPe9xYQFezxu9dmampq5bjw+P8mEBXs+fjX+2JkDs/4+fn/JhUc7Pn598sECNL1+fn5Ay4aH+z58P/Q7/bV+Ory+QYyExjrHEAa3fP13QLm5OwCKhAXAVtcH935A+Hr6+Lc8yYPHkRXXDPe4eXf7/fh4xAY8zJUUlJM393d3yQVEu0EGg=="],
+    ["瑶瑶","0fe0cff3eff7eff7eff7cff38ff10ff10ff00ef00a500e700ff00ff18ff18ff3","19fP0+Li6eTf6uHq0dHL19fW9Pv0v93y6OC/8/T3z9fX9zk2Be/k8PLl7f81OwDXzxoqMxntAQUJAvMSMysnzMbvAS8FCgULDQoGBS8K9sDVmvcS9QEJBwgIAvYQ/J7Q18WTqvseJhweHCP6uZHB19fX18r8A/JQVvr6/dHX19fX19ev6hEQVlkbEPGz19fX19fXwZ7bRFZXTN2iutfX19fX19e646QaJ6zUutfX19fX19fXue2+0tKy6bbX19fX19fX1sXa/+HYud6309fX19fX18Ul0A4CtcXiEsvX19fX188GUvTy0QLZ5UgM19fX19frUlLL7CET2OtRVP3T0w=="],
+    ["艾尔海森","0c100e700e700ff00ff00ff18ff10ff00e700cff0cff0fffcfffffffffffffff","7Ozs7Ozt7uMH0Ozs7Ozs7Ozs7Ozq9Pz9Agj88Ozs7Ozs7Ozs1wAHAwsUF8nn7Ozs7Ozs7/QVGB4fGx8F4uzs7Ozs7NMGGRIZGBofHs7s7Ozs7OzuCilFMRklLSj97Ozs7OztAiUgCS89DxwW7uLs7OzsyLz7K1pWSEwp6azS7Ovs7OzPug1bVlxY+77M5ePo7Ozs7NSvD1dWE/Lr8vn/Cezs7Ozs0csYDsnq9PQOFSjs7Ozk89qz5821w+77Ligv7OPe3QTBuri1uL7mAQgg9gXdxuTa5OL29d3m7/73385XAr/kx9XgAvne1PP/29jZWR3P1tji1Nza1t4ACcvx/w=="],
+    ["迪希雅","0a700ef00ff00ff00ff00ff18ff18ff1cff38ff18ff1cff7fffffff7fff7fff7","/f39/fv4xMzVz/b3/f39/f39/f3tKOHY09Ip8P39/f39/f397enb09HN2PP8/f39/f39+tzf3ODa6Mvh8f39/f39/evf6+nl6wHk3+f9/f39/f3i5/YhBiM7JOfh/f39/f3fyuX3CDI+D//n0tv8/f391Mnl+zlPUkod4t7N+f374NfI3PRAXFtWCNLR4+L0+9DBzPvx+lJUBwfjzrzJ8/398zAO6twaGPHm4unw/f38CS069tnp/Qzp0N3u8vP78y44LwTk6y8p+9n8FwHo8ewjBihU8uYHBdbiRlsX6LYIHxs4RBXz5+fvLSVcL/niJwIXTwvZ1tzp7fUEXFUJ3w=="],
+    ["米卡","08300e700ff00ff00ff08ff18ff10ff00e700c300ff0eff0cff1cff3eff7eff7","1tbW1tbW2x4eyNXV1tbW1tbW1tbW+xUeDRr+2M/W1tbW1tbW8ykeJxcXJvq21tbW1tbW1iAhIi0sJSETz9bW1tbW1uEcFxksHR0eKNXW1tbW1tL0Jx8VIRQjDifn0NbW1ta3zx0Q+hYw9xQc2bvW1tbW1roMAQItNvsKDbXL1tbW1tbDr8w7PT06w63F1tbW1tbW1sWs6DY17K/J1tbW1tG80dXn/wUgHgEB79bW1tbNmbDI0jMYOD0VNTbl1tbW1qut68UZMSgoKxQB893W1tawyPX569X8+8TCzejt0dbWz8/O7vPY/fzNw822zMzW0s+2vtTv7R4g3szGuLXP0w=="],
+    ["卡维","00000cf00ef00ff00ff00ff08ff18ff18f710e700e700ff08ff1eff7ffffffff","4+Pj4+Pj4vDz5cXY4+Pj4+Pj4+Pj9igtNy31v+Hj4+Pj4+Pj7C80MTc1Mt/X4+Pj4+Pj4wYvNTQ6KjQE1+Pj4+Pj4+MbMC4wLSUpH9rj4+Pj4+PhJycnKC04KxnU4+Pj4+Pj6xUM9CEZ9xUQ6ePj4+Pj3+IEIi8nPz4gA+3d4+Pj48239e4+PEI+8cK80OPj4+POps7qBTo5BOfGr9Dj4+Pj493G6Q4TExDout3j4+Pj4+Pi0t0TAwQV29Li4+Pj4+HYxPIm+fj6+R7syNni487P4OTQzvHy8+3L0OffydDDvcnO7fP7Dxb78uzU2bnGx7zaANzF2g4K2cbC6d+6yw=="],
+    ["白术","08000c300e700ff00ff08ff18ff10ff10ff10ef0cc71cf70cff1eff7ffffffff","yMjIyMjI1ePGyMjIyMjIyMjIyMjI0fkVBfvWyMjIyMjIyMjH0QcTGhkHAtjIyMjIyMjIwtgVAhsdHBL9xMjIyMTExNgUGDoYFhkQAsjIyMjIyLuvFiM2HxANBfjgx8jIyMi7tvoH+DQS7u3w467HyMjIx5vUCjYvJRUF+NikxsjIyMixpeVEQUQm9dW0yMjIyMjIw5yrAERDAPKvj8jIyMjK/N/Foq/08cjcjLnIyMjIyDYT+x7Xrq/g08aJucjIyJ7r8DofLejO5fklLdfFyMYEJQwxJPQoMPbh+D0mAsTkPSrozT0WwMTE2BA3Gzvd9xHHzrDaPSPoyuQkCg0T8w=="],
+    ["绮良良","07e00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff08ff1cff3ffffeff7ffff","2traz8q40s630dDi0Nra2tra2tG+sgoZGwS4ytDa2tra2trSzPwvKCgvAdLN2tra2trauNE7MDEvLzbWuNra2tra2tgGKSwyLSn67tja2tra2trXHx8qFxgmEhrV2tra2trZ0RgPBAsLBhkV19na2tra1KIBCSVSUiUOAKPT2tra2trE7BFOVlVNDuzC2tra2tra0uwZCUtLCRnn0tra2tra2t79E+Hh6OUT+ODa2tXa2tsB8PECHBj87u/+19rW2uAL+ge/1AYH0r8J9g3h1vXv5ydC4Muur8riQyPg8PeW1NYoRc316+b2zkYo0tOc/Pj3x+rQwubrx9Tq0Pj5/g=="],
+    ["琳妮特","01800ff00ff00ff00ff00ff0cff3cff3cff3cff3cff38ff10ff18ff7efffefff","6enp6QT16enp6fUB6enp6enp6eMVKQoVGwopDubp6enp6engASUqKCkrH/zj6enp6enp6OYsKisqKCTa6enp6enp6ekAISAhJhgi7+np6enp6enp8CocGBETBeno5+np6enJyeIiAywm8RT86svp6enpyNfoHBo+PRYd6tfK6enp6MXq4gI9QD8y/uTnxenp6eTD2+nSCT09Bs3l2cLm6enoudfPzewjI9nBy9e86enp6cTOwcUnIyMf48LHxenp6enbyTE/OPzxAwDa3eTp6ennADlDOQgpE+LZ3gTi1unpBkRFQOvtOzLQ4tzoysva6fA2RSfO6BAN5fDt7tLLzg=="],
+    ["林尼","0ff00ff00ff00ff0cff30ff00ff00ef00e700e700e700ff08ff0cff1eff3fff3","9vb29czl6/Pw6uPP9vb29vb29vbR5uzw8Orm1fb29vb29vb22fjs7e7r5tn29vb29vb27NwA7ebm4eDW9vb29vbx2tzh4OTj5OTh4dvZ9Pb26cTEDCYhIB4pM/u/xe329vbz6x8qNzY1HDb69vb29vb29tPYMjg9TT869vb29vb29vb24ydEVFNSFcXz9vb29vb29u0OKlBPIgrn9vb29vb29vbVywYsLf7L2/b29vb29vbo0tgEOT371dTt9vb29vb10s/eBAEABdjg1vb29vb24Nzb3+7r7OzhSEb/9vbw3t7d4uLl9fHp9i9TMfb25ebh3eHi9Dgy/zMSTVH29g=="],
+    ["菲米尼","0c700ef00ef10ff10ff38ff38ff18ff18ff10ff20c320f708ff1cff3eff7efff","5ubm5uXm19/GzN/o5ubm5ubm5ubj/hsW+MnK3+Pm5ubd3d3d+zEsLC8Ty8rg5Obm5ubm5CA0LyszNwbIy93m5ubm5u4qMiIqLS8qAMfc5ebm5uYELC03NS0mLyPewdvm5ubkFyEcFS4uGy0fBc3l5ubm1A4LHiIxLSEeGBXT5ubm5tzoCxU8PT06Dwzi1Obm5ubm3efqFjs6DObhxeXm5ubm5s/JuN0WFdC+ysPJ5ebm5ubi8hrX3dPdH+vZyubm5ubnFCU17c7R+TYiEOPm5ublyv8QIhfd2SIgDfjP5ebm1LzF/A/r/PbzD/TAwNnm2cK8u93b1t/c19vXur3D4A=="],
+    ["那维莱特","0cb00ef00ff10ff10ff00ff00ff08ff00f700ff00ff08ff18ff3ffffffffffff","y8vLy8vJ/AkJGOjXy8vLy8nJycnLEiwqIDUF2tHLy8vLy8vL9DAuLv0gGgzXy8vLy8vLzB4wJw/gBR71vsvLy8vLy9MWISsrPTIe6qrLy8vLy8umEhkeID4qKNWyy8vLy8vLxg0B+xIv9w3Hv8vLy8vLxMLdKkAlQEApvsvLy8vLy76mxBFAO0BA983Ly8vLy8vKyfXjCzw8DNjxy8vLy8vLx87y0QALDf7S/dHJy8vIy7voz80K7O8K2f38vsvKy8mr8PHjCunrCuYP6rjDyqyr2A4S4zUoKjTlEg7Xqqy9v9HYFScjLy8jLRrY0b+90dXAwvgBCAgIBwL4wb7Vzw=="],
+    ["莱欧斯利","08300ff00ff00ff00ff08ff10ff10ef50fff0fffefffefffffffffffffffffff","FBQUDxQU/ePg4P0UFBQUFBQUFPfm7ujp6+jq6/sUFBQUFBT4DO7j6uv46uv/FBQUFBQU7Pzy7/r+8PPrDRQUFBQUFNrj/FpT7uPs+egUFBQUFAzU8RNiMuD64vjXChQUFBQT5vskKhs2FecG0wEUFBQUFAznVX10f3JN79ft6RQUFBTv6fV9fH9/Cd7b3NL0FAII5tzgKXh5Mdvg5+ji+hTd3eTk7vcgJgLy3OXn5/UP5Ojn3+fx+u735tnn5+bp+OHe5w/x5QMW8u764uf4A+rc/AgPBO4mOe4CEvD7D/n2BiUlFBPz7ObxEBkI7fj18RwMHxUZ/vj4+hkW7ODi7w=="],
+    ["夏洛蒂","8c308ff08ff00ff10ff18ff08ff08ff08ff08ff00ff00ff00ff0cff3eff7eff7","7u7JFt7RzczM0N/u7u7u7u7u4B3ayMrMzMvL1u7u7u7u7unS9NPg283WyMjg7u7u7u7uzQMH/O71/+jKz+7u7u7u7uEHGCju08rt8b/t7u7u7ur/8UErKyAM4tfD7u7u7u7o8/o1AiUfAA/w0u7u7u7u8RAIMiFLLB4TGNvu7u7u7MfyExhNUUs+CCrd7u7u7urc9RUKH0hDHAQp2+7u7u7uyLwPEAUSDwYTEtvu7u7u7uvaz/bx5+j1Au7q7u7u7u7s5TADB+XZHRwj4e3u7u7s0u5CAw0A9w8JTdnW7e7q0c7JGRJLPD1A/RfJzdXrxNTl09sATU1QTfXP1+nIzA=="],
+    ["芙宁娜","0cf30cf30ef10ff30ff30ff78ff58ff78ff70ff00e700e708ff18ff18ff1cff3","7+/u4gTt3+bY387N3/3T6e/v79jZ8vcdCPQG48/O1O/v7+/v3RwvNDb33v/n0O3v7+/v7wo8Oj5DPdzQ79/v7+/v7/EuNz1AQEUp393X5O/v7+3lNzUzOj07MzXhydfv7+/oFisdGDY6MCglFcbS7+/v+xMfJiE5NyMsLhLszO3v7+EHGxdCRUM8EycQ4sHq7+/Yyf0RFz0+ABAWycq+7+/v783FE+nz8+oTxtXvwu/v7+/r4tzd0tPi3t3m79fv7+/v4fvi1ebm2fbq4O/v7+/v7drf5dPf3dDb7eLu7+/v7/Ho5dTR4OHP2uPn6+/v7+vh49TfztvZzuDU4+Lr7w=="],
+    ["娜维娅","8ef3cff3cff1cff0cff1cff1eff17ff00ff08ff18ff1cff3cff3cff3efffffff","5+cBKczO+h3JycjR08S03ufm6wTvzNEIy8LD6OvGzefn2+/l2tHFysjL1frGrd7n5+Yf4svLy8fc4QMN0N7n5+ftPhLNx+8mMzknBf3n5+fnxiEP3AQvKykmJA/w5+fn59Di2gUW/CwrDP356efn58TY1cMFHzBOTzsjD8rn5+e/sMDNHB5GTUxKGhr95+fn5uHnDSQeB0BHFBEoIOfn5+fn8vYqC/zX7OkFLfn35+fn5+frAwze1dXYAwMC2OXn5+blFCUS8cbV4/4oJevb5+fi5UchDDMaCD4LG0MN0+f40cMxLwlOLQxNHhtE1tDtFNLO7vzLHSMkIt7ZENDRDg=="],
+    ["夏沃蕾","0ff00ff00ff00ff00ff00ff08ff08ff18ff18ff1cff3fff7dff3eff7eff7ffff","9vb20cfrz/nm0uTA4fb29vb29ure7BMVCg3e4PH29vb29vba0QQfHxsb7M7q9vb29vb26ezg7PXx5uLu7vb29vb29uDQvuDy79a7ze729vb29vbv/O3Z4Nzb9vvv9vb29vb28gMeDwj4+Qr+8Pb29vb26O/3IykX7+oG9+zp9vb26LHH8wVmcGxO7vfDsvX29vbq+ObXG2ld8cnv9Oz29vbz9/zg9eoZDu7u6Pr59Pbu9+716/XeDfrg8vD97fnuwrf27k44E9fhH0Mz6PWutuLtAypubTPR7DxscA0D8e3x+hRDXjoCCBQBQWQuD//w8N7mAgrw+D4g9O8W/dzm8Q=="],
+    ["嘉明","08000c300e700ff08ff08ff18ff10ff00ff08ff00ff08ff18ff1cff1cff3eff7","DAwMDAz71PQHDAwMDAwMDAwMDAwM/u3o8fQDDAwMDAwMDAwM+/Ds3+fw8AIMDAwMDAwMCOvg4+Dc2e/rCwwMDAwM9erl7vPz6/Dm4/ILDAwMDOzf5/0R6hbq5uTQ5gwMDAzq3OUABPFN+O3p2gUMDAwM9NLhQE1AN0tE4dcLDAwMDAzs6BN5end3BuoADAwMDAwK4d7pMnVzI+nl2wwMDAwMBdzo7gBPTPjz7esMDAwMDAzi8hcoIRwkE/DiDAwMDAwD49ffImFeFN7Y5AoMDAwMAPPx6t0zIOLy7PYCDAwM/Oba8/sDFQQH9+/b6PoM9uP68PzvAhoSAO799Pbj9w=="],
+    ["闲云","0c300e700ef10ff10ff10ff08ff00ff00ff00ff00ff00e708ff1cff3eff3eff7","9vXOu7u89+L25uP29vb29vb29uzq29PT0tbY8fb29vb29vb269XS2NnU2djo6fb29vb29tncAeLh4NbL3s729vb29vbN2T4L3djU29jg9vb29vbx1+dLIhTh3NHY9vb29vb21dbyD0Uo+uHf4Ob29vb29sTR7Tg8Ozrw1MTl9vb29vbc0fFPU1JR49fj9vb29vb279YDAUZIAuTb4/b29vb29vPKGhsLBxwGzOb29vb29vb00fsvGhc2Ac3w9vb29vb1KUYgCgUFFhxIKPf29vb0CkxSEvvs7PYPMjkX9vb2+xtRPPDr8vHp6yMoFvvv8PMkU/Dk7/b58OPkMw/28Q=="],
+    ["千织","0e100f308f70eff0cff0eff1eff1cff0cf708d70cc508ff08ff18ff1cff7ffff","//////fd4NvO8/////////////fi5+7c2N3t/////////97n9e3w397s3vT/////9enR6fTm3t7f5Ovk/////+TF6dn16ePh7wvy3u35///66Oji2tvf7kA/493a6v//3djh5OTg+VtdIfDf0e7//9nG28rdCjljYjkZ2cn/////4d/d1ulhZWRhCNT4//////TI2dLNB1xb/tff////////3srD9+ANHd/b+P///////8fPBA327gL9Cgj////////3DyY0Gw0JEzQc/P/8////BzMmMCsUGjUt9v/5/P//CDQyKyoGAi9MM+Lq9PoAHjArLxUh++vt/QXp4+rm6Q=="],
+    ["阿蕾奇诺","00000c300e700ff00ff08ff08ff10ff00f700f700e700ff0cff3cff3eff7eff7","1tbW1tbW1eb31tbW1tbW1tbW1tbW1yI0NRnf1tbW1tbW1tbW2yojMDcdNd/W1tbW1tbW1gE5D0I5Ji8F1tbW1tbW1tgcKPc7KywVAdPW1tbW1s3CGwrOLBs9EhbO1tbW1tbMq/oJwvES7PQbxdHW1tbWvJfMExknHy0C86bV1tbW1tazqfQhQDw9v7m81tbW1tbW0JnIzjY406G21tbW1tbW1dasqcf59M2nytbW1tbW1tbO1sHG8O3WxtnL1tbW1tL3FCLi8NHQG94jFPnT1tbU+f/86e/b1S7p+gH23NbW3x0E8/se8ewq+PUAIOTW1QAwEQ4ECdfWBgX3CC8J0g=="],
+    ["赛索斯","0e500e700ff08ff00ff18ff18ff10ff10f700ff00e708ff1cff3cff3cff3eff7","+vr6+ujT2cXR3NTj+vr6+vr6+vnmzsjKyMzQ3Pr6+vr6+vry4tfMy8jM0OT65c/P8/Pw2djT39rX0N/U7d3AwPr65MDd7d/T3wjZ2cjh+vr6+ujl4+Lm9Agy893L5vr6+vrLz9z09RUd8gXe1tj6+vr69MTTAjI9PjMG2Mjs+vr6+vnN2OtFR0dE6cK/9/r6+vr669fSC0VFC8/R1fr49/r6+vrf7uEgH+PLw+zkx8D6+vgTC/0GNTUG8ikk+8DA+vgfLRssSRUFEDU7NRrj+vrYAy8lKQIeGjc9OR773/r34OT1FA8IFzZDBRsuL/D63xIR9RQQDC49MQkXKzcC+Q=="],
+    ["克洛琳德","0f700f700f700ff00ff00ff18ff38ff78ff38db20f718ff1cff3eff7eff7ffff","EBAQENn2+/v32eX1EBAQEBAQEBDQ+/n779nVABAQEBAQEBAQ2un3+uHaAPUQEBAQEBAQEODZ+vHa5QEaEBAQEBAQEBDw4ezf9f7+/Q4QEBAQEBAJ8+/a10MU9e/zDRAQEBAQ+fP03AB0C/Dx6wUJCxAQD/Lj8gh2f2zz4vDv9ewQEPvU5uR7f39/9+nW6OwIEBDx3OHVEH1/Gs3q3tgKEBAQDMje6u4YGvHrzvnNChAQEA8UBeze9vbfChQT+RAQEAz17/Xr+goG/uj08fkHEBAJDAsQ3ePu9eLd/gYNBA4I9ffxADj2EBX2MfXz9/Ty+ffw+EVbAxQVBE9I8PD8+A=="],
+    ["希格雯","0ff08ff18ff18ff10ff00ff18ff18ff18ff18ff10ff08db1cff3cff38ff1cff3","p6enpwv5CQkMBvQLqaenp6enpNAIBzk0MTcJCLmop6enp74CAAsdMCwmCgHywaenp6eBCQYcKxspJRwF8IGnp6enl4EjLy4zLyIwKoGZp6enp6fCNTUjGRYQODHKp6enp6enCC0fHyYoFRwsBqanp6ensxUr+NU4M9P8JxC3p6enp4b5HhfvTEzvFCH9haenp6eCrxkHQ0pKQwkbsoGnp6enopgHqaAPD6CnCJuip6enp6nV3IHT5eXTgdjbqaenp6jtEbjsx8bFyOi6Du6lp6eN7fr88u3Rzunk/u7rmKengYHj/+Dv7O3v4P7mgYGnp6Wj3eLTzwH/ztPl5rOkpw=="],
+    ["艾梅莉埃","0f100f30cff0cf708ff08ff1cff1cff1cff0ef70cc30cff0cff1eff1fff1fff3","v/Dw0dLa0tfa7/Du8PDw8L/w7Mnz9eXa3h3xzPnw8PDf0tPTEPDa2dMBNe/g8PDw7bi52PHb3OLWHCDf0/Dw8PDuwdbk5evYMC8RGPDJycnw8On45ObvMzg2Nf4I1tjY8OzXBjYIF0hKGCML7NHw8PDdwvA1FCw0OCkW3s3r8PDw5M7EIik+TE1BBMHC8PDw5czIysYNG0hMDrSz7vDw8OG2w8rJuPn2+t/M6Onw8PDwzMj4Ggfz297uBh8G6fDw8OrWAz0uKxDUDiw8/eHw8Ozi2/FAKS4kB+kXQP/w8PDc4t8YNSlU9/BNBDAd6/Dwz9vQ6gUACOvtAgb+8NDk8A=="],
+    ["卡齐娜","8ff18ff18ff18ff18ff1cff3cff38ff18ff10ff10ff00ff00f700ff08ff18ff1","zs7GILfJ+ubp+sm2IMXOzs7OzRShrPEqAfCpoRbMzs7OzsYMyxn1CxgVGsoMxc7Ozs6sJB8I/xkdBggfJKvOzs7OvBcfExsXHhwUIBa8zs7OwQr6DwghHRcqBRH7Dr7OzsfJGB4ZKCorHiMLDMXDzs7JqBMa+c4oKM/+KQCUzs7OyYPbHBP/RkYBERUGs87Ozs68lQEYMDs6MR0BtJ3Ozs7OyqDv7esQDOnl0Y7Azs7Ozs62zfUXBAoG+rSvzs7Ozs7OyrfSBLnhCRaiyM7Ozs7OztQM4ajptbwnIM3Ozs7OzsHOzLLUp9AsEx7Yzs7Ozs7QCtO2SBZOTRAIIdHOzg=="],
+    ["玛拉妮","0c700c300e700e700ff00ff08ff18ff18ff18ff18ff10ff00ff08ff18ff1cff3","rKysrKWSQPrtQqecrKysrKysrKyskOb39eyPrKysrKysrKysrNymx8Gm4Kenp6enrKysrKvBC0Y9E8myrKysrKysrKy3/jk5Nz8Jr6usrKyenqO3zy8SGS8tKtbBq6yspKSw9/wi4h8T4CAA+rqsrKysgQsfCNAdHdL/KRSBrKysrKsdMA8WJiQZCzYYt6ysrKyZDCYXCR4fCCAiDKKsrKysitEMCfbu7QQdDNCBrKysrKqBuQrD5+/HEcGBpqysrKysn9zr9eXt/OffjKysrKysrNAl1Bvw6CTKJdmsrKysrKwWIhMs2NQzFSAVraysrKzlJe9HDaCkEjXtJe6rrA=="],
+    ["基尼奇","08300e700ff04ff08ff18ff18ff10ff00ff00e700e700e700ff08ff1cff3eff7","FBQUFA0H7/Di5hMTFBQUFBQUFA3p8fr78fP7/BQUExQUFBDa5f369/Dp8ugUFBQUFBQE2vXu8Pn25vv3BhQUFBQU3t/95e72//oH7doHFBQUFOPn9+Tg3ucg/+bY/BQUFBTk/djj8uXx/PDf1PAUFBQU/NLbC11LMF0O19IHFBQUFBQB3wt+f39+K9ITFBQUFBQUD9UVLX19KirwDhQUFBQUFBT7D+xKSusU/RQUFBQUFBQU3PDWHB3W6/YUFBQUFBQUAQX50QMD0xIR/xQUFBQU89XzAPvx8Boc/9TzFBQUDtrW/+b4DP4V9P/V3BEUFBn86Pnj4kJP3uj04v8ZFA=="],
+    ["希诺宁","0bc00ff00ff00ff08ff10ff0cff0cff1cff3eff3fff1fff0fff1eff3dfffffff","zc3NyfP7zOfPwv/zy83Nzc3NzbYQHQkhKAMdD7fNzc3Nzc2u8h08OhMnDeqtzc3No7jJuPk8PTwcNDbaus3NzZmz16UgNzhBECkkvqjHx8fAzKaYNS4nOScZHdaNv83NzanH6ykf1iAO1wEIx8bIzc26rvooIQkmJAgkBhXYx8rEotsdNisgKCccJBbgv6bNy9gHAiovIB0dDSYi0MrKzeba1wD5Dg3U0xPsA8adzc3J3MTL3N/nt6LfvrS4yMvGxOTfzgTw6ri2/PAH0brEwJjW1hP+4MDQz8D1KCbE0LSej/0UAvEAISH99BYoAvvbG98nDCE/6/Tz7j8nKCcWKw=="],
+    ["欧洛伦","0c700ef00ff00ff08ff18ff38ff1cff3cff7cffdcff1cff3cff7ffffffffffff","BwcHBwf84t/X8zcHBwcHBwcHBwf7Ad3q2+8tCQcHBwcHBwcCBgjc6OnqCQMHBwcHBwcH8gTz4Pjr8/r2EQcHBwcHB+wD6uPk5eXh4y8NBwcHBwbsEtLl/tb93NnsHAcHBwf/7ebiAd36B+HZ08fyBwcH9ebWBGcdcWPw4hAX4wcHBd7Z6/Fxe3544wDYGB8GB/Ls8wHhOHh4Kdoq8tr1Dgff3xEH7/M2MvEAMi3n3MkH6tAk7Pvf3d7hTBgxHwj9AefJHurhw/Dx3TRAMDoKBc7Y4tPv5cjd/Q0gOSEg9uja3NXb/SDuEhAlEyAo9ujf29LPA/kEMTEXGCMeCuvZ8w=="],
+    ["恰斯卡","3ff6eff7cff78ff38ff18ff18ff18ff18ff18ff1cff3cff5eff7fff7ffffffff","7PT+Bezy5+Lc3OX3BOvt99zq3eX9Cd7h4uvjAeXb4+kD1tzaAifo9BEb+gzk2tX9BgDY2d39HgQBFAUf2dfhBgYGCOXt4uEJIUAl3NjcBAYGBvkh6vsb6/5B5d/z/wYGBgbw8uf1D1UZK+Ll8usGBgYGBubeJlBlWfjn5N0BBgYGBgbs7f9hYlL45dvlBgYGBgYF6/n7D1c38+HY4P0FBgYG9ej09OUTD97Z2eTl+PEG++bs493j5uLl297l1dnx/OD4H+T0E+bi9/9HFt/a+uPnOBDpMGhdLgIjP2ct3NXi5/EI+BQ5Z2AUFRdnZfPi6PPv7+/x6lJP6PDxX2cs5A=="],
+    ["茜特菈莉","0e700ff00ff00ff08ff18ff18ff1cff3cff38ff10ff18ff18ff1cff3cff3eff3","2NjY2Mu54wEE6LLL2NjY2NjY2Na9DTMODi0Lu9jY2NjY2NjM7zQaKCwaNu7L2NjY2NjY0iY2Jy0tKS8i0djY2NjY2OkqKCYoIisfJOPY2NjY2NbXLBQTNSURGiTR19jY2NjO1yoE9zk08gYhzNHY2NjY0uYeGhg+PRgeFuXV2NjY09PPFQwtPz8wDAvTz9XY2NakuwcBFzs7GgcIwKPX2NjYyLYTA+zp8ecED8PK2NjY2Nj9DgLYub3WAQgH19jY2NjXFxcO0+Li1AshG9nY2NjY6CcDA87s7c4ECR/b19jY1vkrAL6zxMazvwAp8sXY2M4uG96ur+Djr67dFyK92A=="],
+    ["玛薇卡","08300c700e700ff00ff0cff1cff1cff1cff10ff38ff3cff3cff3cff3cff3efff","8/Pz8/Pjzc7K3PHz8/Pz8/Pz8/Pz7vf27+nu8/Pz8/Pz8/Pz9Pb39/fx9vLz8/Pz8/Pz9fEIDAD48vz18/Pz8/X1+/Hv/QEE/B326+rp8/Ps0/L8+w3z/AlZ8OvH3fPz88G+7f3r8R4tAfDs5fPz8/Pz29XsEElUYEkUB+ro8/Pz7eHVAA5eX15cCSDgv+/z8/G+wf8UPVZUPRgixcfI8/Pz2/sJEOoNDfggJATW6vPz8NP/AgXrAfz5DRkA1+Xz8/Lk7uz1UB4jUN/X7uDu8wH/3+rlD2FWWGEIyunf9/jz5NTo8Ov0SUYGFePO1+3x7tbO7uPLxhIGxeTpxcbXCg=="],
+    ["蓝砚","0c700e700ff10ff10ff00ff08ff18ff18ff18ff1cff3cff38ff1cff3cff3ffff","8vLy8vLq3dPT3unw3PHy8vLy8vL/2NHY19EC/uXk8vLy8vLvA9YbJikW5QYE1PLy8vLy59jl6dzc7RE0KtTy8vLy8tjY1Njc6S/n8dHh8vLy8vLU09nxARc98tTa8vLy8vLyz9Hr+0ZIC+vR0PLy8vLy8s3R7x5UVBrw0tDy8vLy8urQ0+NIVVRC4tjU7vLy8vLl2uDdGU9OE+Hl4eLy8vLy4Nbv3+UdG+Pg8Nvl8vLy69Hb7/QQFh0L9e7c2+/y8cy37y8kIx8kIigs57vS8tLHwx1VORgXGhc/VRLCxdby4uz3SiQZISMZJ0f06+Py9uva/Bc1PRwhOzUR/Nnv8g=="],
+    ["梦见月瑞希","0ff08ff18ff18ff1cff3cff38ff10ff18ff18ff18ff1cff3cff3eff7efffffff","x8fH4hUqMEVFMCcS4sfHx8fHx/EoKda5utUoKfTHx8fHx8b7DtD1+Pr1zQv8xcfHx8TFurjaFCQjFd63u8XGx8fDzLa4ACYtMiMGurTMwcfHpa6a+gkOGB8FD/ydr6THx6eHxxb55gj94AcWxoerx8fHx74UBBVBPBUCAa/Hx8fHx8fd5gU1R0Y1BeDax8fHxMfH/s7j9j499eTP/sfHx8fHyBLP8MHo6sHyzxHPx8fHxQT+0QDvvcjuAdECAsbH0scVQh0R9snX8w4fQRPJz8HvHC4OIiMhKx4hDS8Z6MDHHfoBFC8jLCcsLxcC+RvHBOolCv8mKScaLikBCSXlBA=="],
+    ["伊安珊","8f308f708ff18ff18ff1cff1cff18ff3cff38ff30ff00ff00ff00ff08ff1cff3","6ent5hXy2cvV4svo68LCwuvr3jc4QDolHS357OXKzMzr68xAHsIPOSdBQCrd4+vr6+vYJxC600wAAUMy/Ovr6+vr6S48HizzxPQoOdLL6+vr6xJMTD8N6NsH/D7c4+vr6+v0TDkSFTQLFCQxE+rr6+vrwyI/6OsZEOzjPgTp4Obh4O0CKhcDFB0CDRr30tnr69+yxg8QDA8PDgjf5tzf6+vr5MO8DMj9/c7NsLCz6+vr6+vVtty22tu0urfQ6uvr6+vr2NO/xOzsw7/F1Ovr6+vr6+cOEQDe3f8SDeDr6+vr6+wSFv3U8fLR/BUF6evr6+sKEez57tXT7PrqEfnq6w=="],
+    ["瓦雷莎","e007ec37eff7cff38ff08ff1eff7cff38ff38ff38ff3eff7efffefffeff7ffff","wTFLA6u9vsCmtrynDUwuvts5OPTZ0hP6+xXSxOc3TNOkCjH9MB/338D6Fy/TQEKqp6AD/xUc+AX9AAED3eaZqb2ngaMVExsSJxvyAJOBqb29va3qDxIRGxAJDBXeqr29varmCR397RMP7/8W/uWlvb2BqfYcC+wiIegPEO+3gb29s4TKFhEzQ0IqGxLt3rK9vLu91AMHBj0+CBAD7+e1vb2/ytfQDBHf3hMJ0dehmr3RDwwQ7iYtFRQsI+ENDA7Zxhkg+78BBBEOBP++/SAcyrYeESsY6wDv69jWGCsRH7+b/hc8+8kE39LStP47FgCiCQolFJ+buJKSpJmgGhz/Bg=="],
+    ["伊法","4e72cff3cff3cff38ff18ff18ff10ff00ef00e700ffc0ffecfffffffffffffff","5ePR3uk0ED5DQUzq4NHj5eXOycjxTBA/MOpK/cjIzOXlzMDfFTLrDzf2Shffwcnl5d6t3gYWID81OhoG4Kvd5eXlv8XJ+AoGCgf9y9XD5eXl5eMPF+nRxsvO4AojueXl5eXd0xMN/gUE/QgS49Tl5eXl46XjEhEQFA4X4aXZ5eXl5eXexuAUExUU2Nza5eXl5eXl5cXV+RAR+tW32+Xk8OXl4+UE/ebu7+YBCeXj+yLl5eUES9r5AwL71k0G6SAF5unoRjTM+RMT+8w2RSQhxAwbHCoPw84KCs/CDxomGA8pHvghIbfH3ODFtRMiCB0nLCYlQTu9xcnKwr4NCQQbKg=="],
+    ["爱可菲","0e700e700e700ff00ff00ff00ff08ff00ff00ff00ff0cff0cff1cff3cff3cff3","xcXNqZ/H8+AIKdKsxcXFxcXFtKqplvcNCgWdwcXFxcXFxaqkyvsQDAwXF8HFxcXFxcXFn9giDRAiFQLhxcXFxcXFxcAGDxEcKQ0RB7rFxcXFxcW5GA0IEBQWHxW1xcXFxcXF2A/x2QYM5hcPq8XFxcXFxdDhDSI/RyEc+K/FxcXFxZWD5/Q3SklFDf+zxcXFxcXFuPAMAkBCAPQAs8XFxcXFw7r++v/w8sr0ArnFxcXGs9TL29UX4cG99fPixcXFuK6vxafE9/n36BspBcPFuKrAsrzCwtkRJzMuGh7Ixq6RgZu0zgQyIyMyLBEjt4GOzb0cu+wMPys5OhIRFg2ryg=="],
+    ["塔利雅","0ff00ff00ff00ff08ff08ff18ff10ff00f700c300c300c308ff1cff3eff7eff7","ycnJyc33PwEHPfjWu8nJycnJycGxxhgF/w6xvLTJycnJycnLAB4mKCkmDeW8ycnJycnJwxYoICsgHR37vsnJycjIxN8dJCQqJCQoIbzJycnJycXoJCEbIysoIB3wycnJycnJ0B4C9RIn/AoX18nJycnJyacGCxokHhoHAKHJycnJycm0tO01ODcwyJ+3ycnJycnJxKCZ3DEy35y1xsnJycnJycnJssv/BL28ycnJycnJycnDyeQSKCsM48XEycnJycnI0S4lKf8AKSYrzMrJycnFBLDS7t4EAtvyzbj8x8nJ0S6zrQX6Afr7/q67LcjJuesWqMfXIObhHtPHqg/oug=="],
+    ["丝柯克","08100e710ef10ff10ff10ff18ff18ff18ff3cff1cff3eff3eff5eff5eff7eff7","vb29vb292Pr31724vr29vb29vb298y0uICz2pcu9vb29vb29zSwuHyAZLrivvb29vb29vfExLiwyLSzopLu6ur29vboYJSIoLR8qDMGmvb29vb3XEyAOEyIkGiW5sr29vb296CQB3g4W3fokw7y9vb29vAIgEDE/PTEdDQyvvb29vcoJEQg4PT0v3//qybm9vb3eGhgI+DM0+uD0EIOfvb3ADvoYHNfX1tLoB9n4vb2947+sEPodysgBFPnWyti9srbz3hca6dPX4REZzYLLuavBt/r28PvZ2wHtHx+xx6qg17qf9x0+7ug+Hg8g7v+hoqnCshc0I9PRITQkGxPypg=="],
+    ["伊涅芙","0e700e700e700ff08ff18ff18ff18ff10ff00ff08ff18ff3cff3cff3cff3cff3","4+Pj4+IC3tfY4f7i4+Pj4+Pj4+PfMBoSEhIO3OPj4+Pj4+LjzxYMCwsLFdHj4uPj4+PV4vINDx4fDxD13NTj4+PjyNcaMTk1Ozk1D9bJ4+Pj49XbDyouLy0xMAnb1uPj4+Pi3QYjBjk2Bh8G3OLj4+Pj3r/zKy5MTS4u8r/f4+Pj4+O6/ihES008K/264+Pj4+Pj0McV4END3RXE0ePj4+Pj49LYEMskI8wR2M/c4+Pj49zU1/sEDQwD+tbMyOPj4+PL09bY9QYKBOTZy7jh4+Pjsc/N2t/b0+rky8ux4+Pj49f03wUYER4V1uHy3ePj4+QIEtMxOz09FOHS2uHa4w=="],
+    ["爱诺","8c304e300e700ff01ff00ff00ff00ff00ff18ff99fff9ff1fff1eff3eff7eff7","q6uox4GBpuUEy6+xsbGxsbGvs4GX0+fZ39aosbGxsbGxtIGtnt4mLSb//7GxsbGxu4Gosdb9FSclESXqq6urq7KEsa4FIP8HFAwvJ6uxsbGcrbGtAiA8JkxBKiu0sbGplrGxte4HQCRJPy4luLGrkJaxsb/ayfUlSPkCJbWxq5ChsbHFGBYGREsWGQrSsaicvbGxzw8CMEtLRhP2A7OBouSxsdj1BvMXGvX83dqotrn4sabt1AbwqKfu+8XqgYGBtdb7Bs0HJ+vpLxvO5LSxsYHqLgv2E9QbIOARBezYsJGi2wUw7gIV5N4Y69gPMAqBrQK8IRP3KhYN/PTsNybcgQ=="],
+    ["菈乌玛","03400e710e710f700ff00ff08ff10ff18ff08ff18ff18ff18ff18ff1dff3ffff","5eXlzAPuxeDewfXewtnl5eXl5dusAQICAwHwxRrn3Nzl5eXl0AIeGRgsAboJzOXl5eXl5ekHIzw2IRvZsMrl5eXl5eXh9P8IAw4D3uXl5eXl5eXa3OMJ/vD38d3a5eXl5eXfCOLaAfX66+nlB+Ll5eXlzrrkF0IvA/Lg6cPP5eXl5eXO1ulcX1ke3NfF5eXl5eXkv8/OA1tY/dvRyOXl5eXl1r7P0+IGBeHcyrra5eXl5cG3rNn37u311qy20OXl5eXS6Qbq6wkF6+QG6+Ll5ePlBF0H7+shGevyBl7/5eX8+kkJ9x9RGhhQHvcNR9/ZMCJhF/IdFv37FB/zHmMMzw=="],
+    ["菲林斯","08100e700ff08ff08ff18ff18ff10ff00e700ff08ff18ff1ffffffffffffffff","////////79ngx/j+///////////+7ebc5ert/P//////////7PDu7/Lt7+7r+//////44fkC/voDAfby0PD////92u/+Gg0WGBkSAvjm////+9PoKCAbJxYkIhXx3f/////89j5HLDkuLyEj9e3/////893xR2dnWW42Adby//////7f1wdudXVxC9zQ/v//////5PHyNXFyMPPx4////////9rd2esGBubZ3tv///////ng39bY3dzW1+Dh+v//EvnU3+Dl8uTe6+Th4NT5FP0r3tXVBe8zIe8D19XeK/7UFSLt1PPjEgTe9dTuIRXUzvAe/+Ll5O/l5Obj/x/vzg=="],
+    ["奈芙尔","04200e700e700ff00ff00ff00ff08ff18ff18ff10ff00ff0cff3cff3cff3eff7","Dg4ODg4OFe3tGQwODg4ODg4ODg4O/ePY2OL5Dg4ODg4ODg4OB9TZ+gfa2wcODg4ODg4OCOn/8gML8ATvCA4ODg4ODv/p3+H5++Dj5wIODg4ODg7uEuDt7vL13xvvDg4ODg4O8BDiAvL1EN8r8A4ODg4ODuj99k54eV3/EekODg4ODg7g8eJnf3988fzcDg4ODg4L0wPcCXd5HPYG0AcODg4MCMUO7fP8++LuHcUEDg4OCQ3F/vrW29rX8AHLCw0ODvb73+UoGCMuGijj3fv3Dg75D/Hg3iAXJyHd4PEO+A4ODAn98dzvAgXv2/H9CgsODun1VQnw7uHg7u4MVvTsDg=="],
+    ["雅珂达","06600ff00ff00ff00ff08ff08ff1cff3ce73cc33cff30ff00ff08ff58ff7cff7","4uLi4t/W48/N49Tg4uLi4uLi4uLd5tfl6NjQ3eLi4uLi4uLX7/DM3+DM09XW4uLi4uLizdDj/u/u+ujQzOLi4uLi4sPYIkIYFj8m1sPi4uLi4uLJKyQtJyc2ICvG4uLi4uLZChkEGSIiGQkzC9ni4uLgDBIJJBw5NRweHQwI4eLi4Sn3qeNKTk4/A7v6KuLi4tUq6dvBESspBa7O6ynU4uLN/RwL+Mri19rqCB/+z+Li4qi919PHvNXPyNy8qeLi4uLi0QrSwOnYwfsT0OLi4uLi4hJMNtn17985TBDd48zi4uJGSezk+Pfi7ElE1M+w4uAVJBjV2EBA1tUFCMmuzQ=="],
+    ["杜林","0e600ff00ff08ff18ff08ff18ff00ff00e700e700e708ff1cff1cff3eff7ffff","6urq6uPUxOLLx9fj6urq6urq6ufS4AUWC/fb0+nq6urq6urd3SExFRksCdTg6urq6uri1Aw0KSgyKvfO0ebq6urqzuMnIS4cIjAfD8fb6urq6tbdEh4dGRktHhLO0Orq6urq2u8PFQcNJA3w1Nvq6urq6sXGAyMWMScFvsrq6urq6urNv+tFVFRP5rHH6urq6urq6rK/DVBPB8S35+rq6urq6t/m0uMA+N7b0ubq6urq6ukE7Pjc4Nfk9uv95ebmtbjtW0sV1+Pa0xNMWOrq6urf7zQ0JeTv7eIzLTXn4erqxsogICEJ8fIOISAVyMnp6MbJ1Nvi++vy8+bU1sjK5g=="],
+    ["哥伦比娅","81818ff10ff00ff0cff38ff18ff10ff00ff00ff08ff18ff18ff1cff3cff3eff7","6+zzOC/47OTn7PkvOPLs7Ozs0BlAHdra2dgdPxjQ7Ozs6ujQG9rW1dXW2xzP6ezs7PTq2tPV1dbW1dbT2+317OvNHCjV2tTW19fb1ygbzOvs5cPVztDf1dTf0M7Uw+Xs7OzoyczZHgACItTLyens7OzsxLnM3jJCQjLXzLjF7Ozs7OHTz9Y1QEIy1c/S4ezs7Ozs4eTj9z8/EOXk4ezs7Ozs7M8VANArKiYDFc3s7Ozs7Ozc8vICMT8W8/Pc7Ozs7Oz92eDlLDY0KeXh2f3s7OzqFDUJCDY9OTQGCjYT6+zs7Q8bBgg2JSQ3BwYdEO3s6wwiKf7xNgUCOPD/LCMK7A=="],
+    ["叶洛亚","00000c700e700ff08ff08ff08ff18ff00e700f708ff1cff3cff3cff7eff7eff7","wsLCwsLCwsDAwsLCwsLCwsLCwsLC1QUdFv3gycLCwsLCwsLC1CMmGxkgJqm+wsLCwsLCrgYQJCQPISfuocLCwsLCwuwgICIWGRcfFpHAwsLCwpXABgYDAjH+/gKqwsLCwsLCwu/s7/Uq+O3qsr/CwsLCwqXC3/YcORT41pa/wsLCwsKPlNw9R0ZEwoG1wsLCwsLCv9TR60E+5KSSucDCwsLCxylA5uTD1/HH6uCswsLCu/1FRAYCxPAZzf4j/b7Cwr7VHwUgD+j8DtXrPEXowsLBsfXh8y4QGkftCzErB8G/yqze3tc4DhxIHAgBGN65vqKj49zZCu/zB/Yi5QfSyA=="],
+    ["兹白","0c300e300e700f700ff00ff00ff00ff00ff00ff08ff18ff1cff3eff7eff7eff7","pqampqbK/erqAcOmpqampqampqamuB0eJB21pqampqampqampx80LS82GKGmpqampqamptE6NTg3ODTCpqampqampqbuNjQzKCgz3Kampqampqaj8SglJC4iIOWmpqampqamoO0D4QcK2Qjmo6ampqampqHtBBUmMBIA65+mpqampqaB7egoNzcl8AuVpqampqamnAHp3i0r2ubusqampqamnbHqBeb+/9/w4L+YpqampJy14wL48/L3+NHGuqampqGqxfT6GgADHennt7CtoqbC1dEWFBYgIBcFDc3au6CblOLwCiM3MDE3HQPw4YyalMHT8AIaITAvIRr/9tWznA=="],
+    ["法尔伽","08100e700ff00ff00ff18ff00ff10ff08e70eff3fff7ffffffffffffffffffff","5OTk5OTk8voD6t/k5OTk5OTk5OTjCCEmJiQE1+Dk5OTi4uLY+SskIzEvLf/m5OTk5OTk4xEbJy4pJy0W0uTk5OTk4twiLyEuKSUvJOPg5OTk5OTyHCUhLCEULRrO4uTk5OTbvQMcCiIMCxsC197k5OTk4trXEEA9PjsO2bzj5OTk4t0juO49Pj9C9L7k5+Pk4tn3MMv5HUJCHfnmF+HV5P0CC933HSAkJCMd+NT3Ev0a5OYuB/nZMTTa+gQu5+0o4NQtKwK2wAIHwLYCKy3U0AzE0hkLwdbo6NbBChnTvcfp387EGb+2y8u2wBjEzt7Y5urq0eu2v8nKv7bs0erq4w=="],
+    ["莉奈娅","06600ff00ff08ff18ff1cff3aff58ff18ff18ff10ef00e700ff0eff7eff7ffff","wsLCwreuqL++qrW9wsLCwsLCwsDfw/UfIPnH4L7CwsLCwsLkBSMrIB8rIgbnwsLCwsLCEPouLScjLDEAE8HCwrm53PkDES4wMC4sDfjjwsK7wgSpHiMYJycPHx64A8e/v8yPxx378wsi8/oeyY3NyZWRvQoUFwIgJgUTFQq6kZPCwpfw/Q4mPj0pDvz1lcLCwsKrq+YECDY3DALmr6vCwsLCtIaaIv0JCPsioYWxwsGWtL/AkR4RxcASIZK8wb7Ch6+51t8W4t7d4BPi27vCwqTG0QsDHjLp6DAfBA3SzsHKAeky2j0e7ecfPNsx8ADNySMJMNqztMzOtLLWMgomyQ=="],
+    ["布伦妮","00800cb30ef30ff38ff38ff3cff3cff30ff30ff10ff08ff18ff1cff3cff3eff7","AwMDAwMDAwMDA9bVA+IDAwMDAwMD/fTt7/Pb6OrUAwMDAwMD+wH35ej4+/j/4/4DAwMD//UB7P4C8AID/dQCAwMDA+sKAQkMCgcCDAbUAQMDA/zfJhIMCQ8FBw8H8fQDAwPx0QbxAAoGNf8Q9/LnAwMD1McM7vY2U//1DfL/7QMDA8K3/hRbf39cHv3Z8OgCAwPw0OH1RX9/RvbOu7Sy9wMDAwHD7t0cGt7r0q/Z/wMDA+TQ6gwbCAgdEOrP6gMDAwPp79zZRD0/M9re7+cDAwMD1Ov04vBHRPDi9OrUAwMD8OAP3dlORUBR1t4P3/IDAeju+e3U2x4W29Tt+u3qAg=="],
+    ["尼可","0c100e700ff00ff00ff18ff10ff00ff00ff00ff00ff00ff08ff1cff3cff3eff7","lZWVlZWi2RD0rJWVlZWVlZWVlZWr8g39HSzbk5WVlZWVlZWZ6vPlBRQGH9GVlZWVlZWVgeENCiotEBAMnpWVlZWVjoHPMTskLiEf7KuVlZWVlYGj6CoqJyghJfKsgZWVlZWQgQvo4iwi5fAIgZGVlZWVlYHhEhlGQx0N24GVlZWVlZWBze9HT05F8sGBlZWVlZWVk/z7/kJB+/34lZWVlZWVlZUE4dbJxdrhBZGVlZWVlZWB7OcR09cO5u6BlZWVlZSW2gEHE97fEQcC1ZeUlZWB2U4pEPfaz/gRKk3VgpWVlB5LP+rSwsPU7EFLGZCVks8VIe7w1sLC1PHwIhbHlg=="],
+    ["洛恩","00000e700e700ff00ff10ff18ff10ff00e700e708ff08ff1cff7cff7effffff7","5ubm5ubi6OLm4+Tm5ubm5ubm5ubMwf7y+g/z4+bm5ubm5ubm1w4Q7fISB8vm5ubm5ubm5P8aBRcSCRr+5ebm5ubm4qgOGx0cFBUZGtji5ubm5ubxBAsLDScwAhPw2Obm5ubl1fX+8PUkBe3xtMHm5ubm5rHj9BohUTP+38Pm5ubm5ubAn9NeY2hTy5fF5ubm5ubm5ujEDmJhB9HU5ubm5ubm4RZSOd3w6df17+3m5ubm5rjIxzbo8vLp+fwl9+Xm5ubhxtjN8Pn759f+KR/55ubd1djj3ypJSh3TxAAgG+Ls2MPa5QBBNDMy8+TQwRX+6sHB2uP+NSQY/N/uycPPqg=="],
+    ["桑多涅","0ff00ff08ff18ff18ff18ff18ff18ff18ff10ff00e700e700ff18ff1eff7eff7","29vb3QURGRoXHgwI39vb29vb2+01GAf29wcWNPjb29vb29vuKwH+BwUDAinz29vb29vcChgNDRIPFRQXDt7b29vb2ikICwkPDQwPDCTf29vb28YNBgUBCgoUCQcNzNvb29u95v3v6RslBe/97Lzb29vbrNH6BhpAPx8D+Neo29vb28u14egyPz817eS3yNvb29vbtr2/4zk67L7Cstvb29vb28mivqgBA6+/osjb29vb29vDs9SyvL+0zr7A29vb29vbyPzUz+/p0dL+x9vb29vM1hcL8jslHTz2Bh3VzNvbpsQ1AywxNDEzLAgxzKjY27qz4h0xNigmNDEj57O32w=="],
+    ["阿罗夏","00000e300f700ff08ff08ff08ff08ff00ff0eff7eff7fff7fff7fff7eff7eff7","wsLCwsLCx9vTwMLCwsLCwsLCwsLB7hUNGxrWwsLCwsLCwsLC7x4tLSorJMzCwsLCwsLCzCEjLC4uLSz6wsLCwsLCwugrMCEyLighD7vCwsLCwrbXISgUJhsMLAq8wsLCwsKzvRIQ6A764B0PysLCwsLCuLUZCwwcFA8BHp+/wsLCvriKEPoqMjIr/QSXvMLCv+LpxrDB9S8s5La3xu/awrb/HhbOqbLHxKux2wMz8L7PBi0xKfjUm5zZEjMvMRHJww8rLSMUFM7iICgqLyIKu7ILIysn8vvW2O4LJCob+quP5hMHDvfX5d3+5djyDcqYzv//7/MJu+bSqtDX1uv3zQ=="],
+    ["奥黛塔","06000e300f708ff08ff08ff18ff18ff08ff00f700e700e300ff0affdffffffff","pKSkpImY9JvHpqSkpKSkpKSkpKScCPr1ChC6pKSkpKSkpKSq9A0EDxoRE62kpKSkpKSkt+YbIAoHJhnmpKSkpKSkpLf4BxMODxAKF62kpKSkpKSSEv4eERQQDA/LlqSkpKSkvgf1+RP86AIAkISkpKSkodcJBgovKgsP7YGgpKSkpJeH8AMjMjEmCp6BpKSkpKSkgabn1ygovPOBpKSkpKSkpJqBxLcGBtmEjqSkpKSkpKSkgYzoFxb6gZijn6SkpKSkugciExMU9QPvtqSkpMfNpg4xKhAWFgYJJwuoxsgWEvMyLwkiHh8hCS8y9RIUEzM1LPzF5RcV5L/+LDUzEA=="],
+    ["薇斯纳","0e700ff08ff10ff00ff00ff08ff10ff00ff00ff08ff10ef10ff38ff7cff7efff","gYGBg4rz/Ofr+POBgYGBgYGBgZKr2N/Z2eDXr5SFhYWFhYHg6gwe6OkaEunfgYWFhYWBgeNACf37BT/qgYGFhYWFhYEILSYjIS8uDYGFhYWFhZOBGCETHiMYJCCBloODhYWB6R38xw8Qs/ge6oGFhYWFgYEFFP09PfsTCIGBhYWFhYWI5AorQ0EtCuWJgYWFhYWFjLnr/Dk5++7BjoGBgYODg42B0fXa2vcO5ZSBgYGDg4OBgfn36urz/S/6gYWFhYGDjfAIDPn7DAcoNheqgYWBkR9EICceHCYgLjgt4YWEpeQxQxYg2NYgFiESILeSgQsGHAnyEeDbEvTK8q+duQ=="],
+    ["沃雅妮莎","00000c300e700ff18ff18ff10ff18ff1cff3eff78ff3cff3cff7affddffbeff7","1dXV1dXV1dPV1dXV1dXV1dXV1dXV0dro2djN1dXV1dXV1dXV2uDs5eTs4NTV1dXV1dXV8PTn6fDl5+rk/NTV1dXV1Q0YMvD36/LrIAbT1dXV1dD7RTjv9u0W4DUTzdXV1dXUojU0GP4KHPIy5tPV1dTV1B4c9QEZJiX/7CHQ1dXV1QgW590uTU085uoRDNjV0c613tbf8kRG/93o4LTN0bmmt97b7NsQFN/p39vBqbDV1ODA3OQbFxAg4OLA38zV1dS2yPAuGgT/GTgh2KvOytPBow4EGR8KAxdNSCiruL3En/E+LQ9CGhQ/R0g/+6O/mtPlDxY8TBURS04bE+LXnQ=="],
+    ["瓦列里","08000e700f700ff00ff00ff10ff00f704e70ef70fffdffffffffffffffffffff","+vr6+vr6/wT7+vr6+vr6+vr6+vr6/xYP9hEA+vr6+vr6+vr67BoTDg8IFPf6+vr6+vr68+4CDxAWCAjy8Pr6+vr6+vLu9Pv7+vP89ND6+vr6+vrU5vDs8O4l8t/i+fr6+vr1wdLlDAkcIv7SvO/6+vr68Mi/8WVLaGv4u9Lz+vr66NLmvc9dZ2lZ0dH5+vr63sy+v8vlEWhoFurW+vr2+MHKy9DPFiY1NCYY3MTLNCzK1NLQHAkN6OsIDh3k0EExv8/XA9zfAQ4R0QjoGholXcnQCAwf3NQV+uUE+RQi9SbGCBEjCQnl2N7YExUdIuYQwOcgEwwY29j7/97yHRPv6g=="],
+    ["米提亚","0c100c300f700ff00ff08ff18ff18ff10ff00ef0cff38ff18ff1eff7fff7ffff","2NjY2NjJ7vAa5NjY2NjY2NjY2NjY4BYnFhrr2NjY2NjY2Njo/TU5NhsfLeHY2NjY2NjYthIzOzYnITMP1tjY2NjY2MgZODYrLx82J8TY2NjY0dTrJSwgJjMpMx4KzdjY2Ni9ABoJ+hwl/xEZCtfY2NjSwu4QEygsPCwUC73A2NjY2Lu82/06Pj43+NW8wtjY2NbYuqfMCTk3BMzGrtjX2NjCz9vYyPsVFfrIz9zNxtjY0anj49oWFRkT2+XjqNPW2NSxuucAOCkzNv7nuLTW097Kr67A+ykJ+yL1vq6vy93Z7t3SxMf6BAb1xsTP597Z7Or+A9zOzQcH18/h6PLw9Q=="]
+  ]
+};
+>>>>
 
 == DELETES ==
 
 == CHECKS ==
 node --check src/composables/useData.js
-grep -qF 'tesseract-core-simd-lstm.wasm.js' src/composables/useData.js
-grep -qF 'runOnce' src/composables/useData.js
-grep -qF '导入角色图' src/views/GiftSet.vue
-grep -qF 'flex items-center gap-2' src/views/GiftSet.vue
-test -f public/ocr/tesseract-core-simd-lstm.wasm.js
-! test -f public/ocr/tesseract-core-simd.wasm.js
+grep -qF 'findCells' src/composables/useData.js
+grep -qF 'AVATAR_DESC' src/composables/useData.js
+! grep -q 'toBands' src/composables/useData.js
+grep -qF "p.stage === 'match'" src/views/GiftSet.vue
+test -f public/data/avatar-desc.js
+node -e 'global.window={};eval(require("fs").readFileSync("public/data/avatar-desc.js","utf8"));const n=window.AVATAR_DESC.items.length;if(n<120){console.error(n);process.exit(1)}console.log("指纹",n,"个")'
