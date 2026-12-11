@@ -2,26 +2,26 @@
 #   MOVES / EDITS / NEWS / DELETES / CHECKS
 #
 # 清单名（workflow 里的 batch）：avatar-match   → 分支 reorg-avatar-match
-# 基准：main @ dca0475（import-fix 已合并）
+# 基准：main @ 1c2badb（最新）—— 仓库里现在这份 reorg-list.txt 是上一版 avatar-match，
+#       本份直接覆盖它：图源改成 lunaris 优先 / yatta 兜底，并加了 prebuild 自动补指纹。
 #
-# 为什么上一版又慢又只认出 3 个：
-#   上一版把整张图丢给 tesseract 认字 —— 1440×13448 切成 6 条、每条整幅 OCR。
-#   米游社卡片里全是头像 / 武器 / 等级角标，名字又小，中文识别率本来就低，还慢。
+# 一、赠礼套装「导入角色图」改成头像指纹比对（原来整图 OCR 又慢又只认出 3 个）
+#     米游社分享图里贴的就是游戏原图 UI_AvatarIcon_*，所以直接按像素比头像：
+#       · 缩略图上按卡片之间的白缝切行（行高按图宽算，跟图高无关，截半张也切得对）；
+#       · 每行两列各切一个头像方块 → 16×16 灰度 → 均值方差归一化 → 跟指纹比；
+#       · 认不准的那一格才裁名字区放大 3 倍交给 tesseract 兜底，OCR 起不来也不影响主结果。
+#     实测那张 1440×13448 的真图：36 行全切对，72 个角色认出 70 个（97%）。
 #
-# 这一版换主路：**头像比对**（实测 97%）
-#   ① 缩略图上按「卡片之间的白缝」切行 —— 行高按宽度比例算，图多高、从哪截都行
-#      （拿你那 1440×13448 的真图量过：36 行全切对）；
-#   ② 每行两列各切一个头像方块，缩成 16×16 灰度；
-#   ③ 和 public/data/avatar-desc.js 的指纹比（122 个角色，掩掉透明格）。
-#      纯本地运算，76 格约 0.1–0.3 秒，不下载任何东西。
-#   OCR 降级成**兜底**：只有头像拿不准的格子（距离 > 95 或前两名咬太紧）才读一次名字；
-#   拿不准的超过 24 格就整段跳过（多半不是分享图），免得越跑越慢。
+# 二、指纹文件 public/data/avatar-desc.js（122 个角色，52 KB）+ 生成脚本 scripts/avatar-desc.mjs
+#     脚本挂在 package.json 的 prebuild 上：以后字典新增角色，**什么都不用做**，
+#     下次 npm run build 自动补指纹（没有新角色时 1 秒内跳过）。
+#     图源顺序跟字典一致：主源 lunaris（webp）优先，取不到才退 yatta（png）兜底；
+#     两家同一张图标算出的指纹距离只有 0.3–2.4（不同角色之间 100+），混用不影响识别。
+#     两个源都没图的（达妮卡 / 安娜丝塔夏）记进 skip，以后不再重试。
 #
-# 实测（你那张图）：36 行全切对；字典里有的 72 个角色认出 70 个（97%），
-#   剩 2 个（琴、罗莎莉亚）本来就是低置信度，交给 OCR / 你手点。
-#
-# 新增 public/data/avatar-desc.js（52 KB 文本，122 个角色的指纹）。
-#   以后加了新角色，这个文件要重新生成 —— 到时候说一声。
+# 三、顺带把 OCR 引擎文件名对齐
+#     上一批（import-fix）已经把 tesseract-core-simd.wasm.js 改名成
+#     tesseract-core-simd-lstm.wasm.js（worker 自己拼的就是这个名字），代码里的检查名同步。
 #
 # 跑法：整份覆盖到仓库根的 reorg-list.txt，清单名填 avatar-match → compare → Merge。
 
@@ -30,6 +30,7 @@
 == EDITS ==
 ### src/composables/useData.js
 <<<<
+/* =========================================================================
  * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
  * -------------------------------------------------------------------------
  *   ① 文字：tesseract.js（chi_sim）整图分带 OCR 认名字
@@ -42,8 +43,20 @@
  * ========================================================================= */
 const LOCAL = `${import.meta.env.BASE_URL}ocr/`
 const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
+const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
+const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
+
+/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
+const BAND = 2500
+/* 小图放大到至少这么宽，字太小认不出 */
+const MIN_W = 1400
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script')
 >>>>
 <<<<
+/* =========================================================================
  * 米游社角色图 → 角色名（赠礼套装页「填写我的角色」用）
  * -------------------------------------------------------------------------
  * 主路：**头像比对**（快，且不受错字影响）
@@ -60,57 +73,54 @@ const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
 /* ---- 识别库 / 语言包：本地 public/ocr/ 优先，没有就走 CDN ---- */
 const LOCAL = `${import.meta.env.BASE_URL}ocr/`
 const CDN_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/'
->>>>
-### src/composables/useData.js
-<<<<
-const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
-
-/* 高图分带高（像素）；一行卡片约 330 高，2500 能装 7 行 */
-const BAND = 2500
-/* 小图放大到至少这么宽，字太小认不出 */
-const MIN_W = 1400
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
->>>>
-<<<<
+const CDN_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/'
 const CDN_LANG = 'https://tessdata.projectnaptha.com/4.0.0'
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
+    const el = document.createElement('script')
 >>>>
 ### src/composables/useData.js
 <<<<
+
 let libTask = null
 
 /* 本地副本存在就用本地（一次 HEAD，不命中就走 CDN） */
 async function hasLocal(file) {
   try {
+    const res = await fetch(LOCAL + file, { method: 'HEAD' })
 >>>>
 <<<<
+
 let libTask = null
 
 async function hasLocal(file) {
   try {
+    const res = await fetch(LOCAL + file, { method: 'HEAD' })
 >>>>
 ### src/composables/useData.js
 <<<<
+  if (window.Tesseract) return window.Tesseract
   if (!libTask) {
     libTask = (async () => {
       const local = await hasLocal('tesseract.min.js')
       const src = local ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
       try {
         await loadScript(src)
+      } catch (err) {
 >>>>
 <<<<
+  if (window.Tesseract) return window.Tesseract
   if (!libTask) {
     libTask = (async () => {
       const src = (await hasLocal('tesseract.min.js')) ? LOCAL + 'tesseract.min.js' : CDN_LIB + 'tesseract.min.js'
       try {
         await loadScript(src)
+      } catch (err) {
 >>>>
 ### src/composables/useData.js
 <<<<
+  return libTask
 }
 
 /* 把图片按 BAND 高切成几条，过窄的放大，返回 dataURL 列表 */
@@ -138,16 +148,20 @@ async function toBands(file) {
 /* Levenshtein，带上限早退 */
 function editDistance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1
+  const m = a.length
 >>>>
 <<<<
+  return libTask
 }
 
 /* ---- 名字模糊匹配：OCR 出来的字可能是错的（玛微卡 → 玛薇卡） ---- */
 function editDistance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1
+  const m = a.length
 >>>>
 ### src/composables/useData.js
 <<<<
+  return prev[n]
 }
 
 /* 去掉空格、标点、等级、括号备注 */
@@ -162,8 +176,10 @@ const clean = (s) =>
 export function matchName(raw, names) {
   const q = clean(raw)
   if (q.length < 2) return null
+  let best = null
 >>>>
 <<<<
+  return prev[n]
 }
 
 const clean = (s) =>
@@ -176,9 +192,11 @@ const clean = (s) =>
 function matchName(raw, names) {
   const q = clean(raw)
   if (q.length < 2) return null
+  let best = null
 >>>>
 ### src/composables/useData.js
 <<<<
+    if (!target) continue
     const d = editDistance(q, target, 3)
     if (d > 3) continue
     if (!best || d < best.d || (d === best.d && target.length > best.name.length))
@@ -249,6 +267,7 @@ export async function recognizeCharacters(file, names, onProgress) {
 }
 >>>>
 <<<<
+    if (!target) continue
     const d = editDistance(q, target, 3)
     if (d > 3) continue
     if (!best || d < best.d || (d === best.d && target.length > best.name.length)) best = { name, d }
@@ -489,13 +508,16 @@ export async function recognizeCharacters(file, names, onProgress) {
 >>>>
 ### src/views/GiftSet.vue
 <<<<
+    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
     const list = charDescNames.value.slice()
     const res = await recognizeCharacters(file, list, (p) => {
       if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
     })
     if (!res.names.length) {
+      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
 >>>>
 <<<<
+    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
     const list = charDescNames.value.slice()
     const res = await recognizeCharacters(file, list, (p) => {
       /* 先头像比对（快），拿不准的才走 OCR */
@@ -503,21 +525,65 @@ export async function recognizeCharacters(file, names, onProgress) {
       else if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.6 + p.value * 0.35)
     })
     if (!res.names.length) {
+      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
 >>>>
 ### src/views/GiftSet.vue
 <<<<
+    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
       <div class="grid gap-3">
         <el-text size="small" class="ah-text-muted ah-text-block">
           米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
         </el-text>
         <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
+        <el-button type="primary" :loading="importing" @click="importInput?.click()">
 >>>>
 <<<<
+    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
       <div class="grid gap-3">
         <el-text size="small" class="ah-text-muted ah-text-block">
           米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。按头像比对，认不准的才读名字；全程在本机完成，图片不会上传。
         </el-text>
         <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
+        <el-button type="primary" :loading="importing" @click="importInput?.click()">
+>>>>
+### package.json
+<<<<
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.0.0",
+>>>>
+<<<<
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "prebuild": "node scripts/avatar-desc.mjs"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.0.0",
+>>>>
+### package.json
+<<<<
+    "@tailwindcss/vite": "4.3.3",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "tailwindcss": "4.3.3",
+    "vite": "^6.0.0"
+  }
+}
+>>>>
+<<<<
+    "@tailwindcss/vite": "4.3.3",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "tailwindcss": "4.3.3",
+    "vite": "^6.0.0",
+    "pngjs": "^7.0.0",
+    "sharp": "^0.35.6"
+  }
+}
 >>>>
 
 == NEWS ==
@@ -526,9 +592,8 @@ export async function recognizeCharacters(file, names, onProgress) {
 window.AVATAR_DESC = {
   s: 16,
   q: 40,
+  skip: ["达妮卡","安娜丝塔夏"],
   items: [
-    ["安柏","0ef00c300e700f700ff00ff08ff00ff00ff00ff00ff08ff1cff7fff7fff7ffff","BgYG+9D6Affw5u7Q+QYGBgYGBgbqxebm5d3E6AYGBgYGBgYGA+np7Orp6QUGBgYGBgYGBvX29/73+Pb3BgYGBgYGBgXt9O3v8fbu8AYGBgYGBgb27ekQ7uwt6uv7BgYGBgYD7Oz+Mv0FKBrs8wQGBgYG9r/hH0JTUEAZ2sL8BgYGBgb/2+dHdXRE4dkCBgYGBgYG+efYEm1rENrlAQYGBgYGBvTk2thAPtjY5e8GBgYGBgHt4Oz3EhP46+Pl/QYF/Pnt7Onz2v8D4PDp7Of17u7t7Afq8y1TUi3x6wfp3cXP5/Hx5A4gSUcfDObw7ej05+3l7+BsYDc2YWvj7uPj7Q=="],
-    ["凯亚","0e300f700f708ff08ff08ff18ff00ff0ef70cf70eff1fff1fff7fff7ffffffff","+Pj4+OvUztnb1ej4+Pj4+Pj4+PjQ09/g39rU+Pj4+Pj4+Pb02+Pk497f3un4+Pj4+Pjn2eHu/Ojg3+Pd9vj4+Pj47s3g7uTn7OTl3uT4+Pj4+Pbc3+rg4OX+4d3V9/j4+Pjnz9/k3u38AOzi0vj4+Pbv8MnW4s7tIRzx0dT4+Pj2CCj65+IDHiEf4cHq+Pj479o0QhDm7x0d9Abi9/j4+A05UEs4E94DBPL6FQ34+PhRUUxROwYI0dAD4Bgb/fj4QT9LUUH32Ozp2+jT5fgF9To9TU1MD/n29uns3brSKQU4TUswRSMn//8M9evc8xkHOT9APggsRgcKShPt4NzpKA=="],
     ["丽莎","8f788fffffffefff8fff8fffeff7fff1fff1cff30ff30ef18ff18ff1cff3eff7","8vLjxtPa1MzM0Nrl7e3o9PLy6MXn38/W08vD0doEIxnS09fxBbm7wczLyOMfDBnzub3M+fq/yszMygQWJSQhEO7Mt83Nyuzt9AsVFiQCDuXw79PMzegaHRo0Dw4LIOu53tPP+A0CAyE3DxMLCPzHy9z9EhYQJEhZWUcp+PK1yfHS/B0WCBBFWFhLBAQB4fLywbXMBwQBA05PCQ8SE+3y8vLj0s0EFuz++fD1EBjV8vLy8vLQt/DY4dnh+fvs0PLy8vLy3tDq4Scj5vH22PDy8vLy8DcB8yoxLB7p5xXv8vLy8f4JDEBLOThHNwMO+vHy8QMRAy1WQkFBRFcNCQsA8A=="],
     ["芭芭拉","0e700ff00ff0eff7eff7eff7eff7eff7ce73ee77e8176c364ff2cff38ff1cff3","wMDAwLm68MrO77y7wMDAwMDAwL7cIB3u8iEf2b3AwMDAwL7IzBkbFxccG8TJwsDAstgPHSAcGR0dHBwbHBHbsLS7FhYmHBYeIRcdGxYXwbG/7wz2BhQWGBcWEwLwDu2+uOcNpv0G5h4b+v7/ogzutry5H8jmDQU5QAcU5cIev7nAj+j6rPY5REM/+az07YzAwN3e7ITDvDM4x76H5ODbv7IR1KWtgYoCCYqBsZ/QE7OrwdGavMQKKyASxb+ey8inwIyrwf35OgLwPAj9v7KKv8CToBAxNCQUGSQzLwqikcDAt5LrIzQtEw0tMSX6o7bAwMD5FckZMf76LS3CHArAwA=="],
     ["雷泽","0c30cf70cff08ff08ff1cff18ff18ff18ff18ff18ff18ff1cff3cff3cff3cff7","39/f39/m+uDK5t3f39/f39nRGA4OFiIeEw/h3N/f39/f0gIqKiklKCgnIeXe39/f39/EICsrKSoqLSsZ19/f39/fyvEpLSguKS4oKeXe39/f3g8qJiQhKhcnJyPu2N/f39O8Bh0H/SUl7w4e2NDf39/fzMQQHAcuLQscGdXE39/f396/yxk4PT42GuDN19/f39/fzcPqHDw8G+m/yt/f39/f3dbU8wkTEwjxz9ra39/f38/T/hr/ERD8G/vTzN/f39eyyNTfFxccEOTSyLDR39/Oo7fR3Bzq6iHp0L+kxd/f3tWs0dcEERgT2dSnydbf3+MwB8jaByomDObIx+Dc3A=="],
@@ -648,18 +713,265 @@ window.AVATAR_DESC = {
     ["薇斯纳","0e700ff08ff10ff00ff00ff08ff10ff00ff00ff08ff10ef10ff38ff7cff7efff","gYGBg4rz/Ofr+POBgYGBgYGBgZKr2N/Z2eDXr5SFhYWFhYHg6gwe6OkaEunfgYWFhYWBgeNACf37BT/qgYGFhYWFhYEILSYjIS8uDYGFhYWFhZOBGCETHiMYJCCBloODhYWB6R38xw8Qs/ge6oGFhYWFgYEFFP09PfsTCIGBhYWFhYWI5AorQ0EtCuWJgYWFhYWFjLnr/Dk5++7BjoGBgYODg42B0fXa2vcO5ZSBgYGDg4OBgfn36urz/S/6gYWFhYGDjfAIDPn7DAcoNheqgYWBkR9EICceHCYgLjgt4YWEpeQxQxYg2NYgFiESILeSgQsGHAnyEeDbEvTK8q+duQ=="],
     ["沃雅妮莎","00000c300e700ff18ff18ff10ff18ff1cff3eff78ff3cff3cff7affddffbeff7","1dXV1dXV1dPV1dXV1dXV1dXV1dXV0dro2djN1dXV1dXV1dXV2uDs5eTs4NTV1dXV1dXV8PTn6fDl5+rk/NTV1dXV1Q0YMvD36/LrIAbT1dXV1dD7RTjv9u0W4DUTzdXV1dXUojU0GP4KHPIy5tPV1dTV1B4c9QEZJiX/7CHQ1dXV1QgW590uTU085uoRDNjV0c613tbf8kRG/93o4LTN0bmmt97b7NsQFN/p39vBqbDV1ODA3OQbFxAg4OLA38zV1dS2yPAuGgT/GTgh2KvOytPBow4EGR8KAxdNSCiruL3En/E+LQ9CGhQ/R0g/+6O/mtPlDxY8TBURS04bE+LXnQ=="],
     ["瓦列里","08000e700f700ff00ff00ff10ff00f704e70ef70fffdffffffffffffffffffff","+vr6+vr6/wT7+vr6+vr6+vr6+vr6/xYP9hEA+vr6+vr6+vr67BoTDg8IFPf6+vr6+vr68+4CDxAWCAjy8Pr6+vr6+vLu9Pv7+vP89ND6+vr6+vrU5vDs8O4l8t/i+fr6+vr1wdLlDAkcIv7SvO/6+vr68Mi/8WVLaGv4u9Lz+vr66NLmvc9dZ2lZ0dH5+vr63sy+v8vlEWhoFurW+vr2+MHKy9DPFiY1NCYY3MTLNCzK1NLQHAkN6OsIDh3k0EExv8/XA9zfAQ4R0QjoGholXcnQCAwf3NQV+uUE+RQi9SbGCBEjCQnl2N7YExUdIuYQwOcgEwwY29j7/97yHRPv6g=="],
-    ["米提亚","0c100c300f700ff00ff08ff18ff18ff10ff00ef0cff38ff18ff1eff7fff7ffff","2NjY2NjJ7vAa5NjY2NjY2NjY2NjY4BYnFhrr2NjY2NjY2Njo/TU5NhsfLeHY2NjY2NjYthIzOzYnITMP1tjY2NjY2MgZODYrLx82J8TY2NjY0dTrJSwgJjMpMx4KzdjY2Ni9ABoJ+hwl/xEZCtfY2NjSwu4QEygsPCwUC73A2NjY2Lu82/06Pj43+NW8wtjY2NbYuqfMCTk3BMzGrtjX2NjCz9vYyPsVFfrIz9zNxtjY0anj49oWFRkT2+XjqNPW2NSxuucAOCkzNv7nuLTW097Kr67A+ykJ+yL1vq6vy93Z7t3SxMf6BAb1xsTP597Z7Or+A9zOzQcH18/h6PLw9Q=="]
+    ["米提亚","0c100c300f700ff00ff08ff18ff18ff10ff00ef0cff38ff18ff1eff7fff7ffff","2NjY2NjJ7vAa5NjY2NjY2NjY2NjY4BYnFhrr2NjY2NjY2Njo/TU5NhsfLeHY2NjY2NjYthIzOzYnITMP1tjY2NjY2MgZODYrLx82J8TY2NjY0dTrJSwgJjMpMx4KzdjY2Ni9ABoJ+hwl/xEZCtfY2NjSwu4QEygsPCwUC73A2NjY2Lu82/06Pj43+NW8wtjY2NbYuqfMCTk3BMzGrtjX2NjCz9vYyPsVFfrIz9zNxtjY0anj49oWFRkT2+XjqNPW2NSxuucAOCkzNv7nuLTW097Kr67A+ykJ+yL1vq6vy93Z7t3SxMf6BAb1xsTP597Z7Or+A9zOzQcH18/h6PLw9Q=="],
+    ["安柏","0ef00c300e700f700ff00ff08ff00ff00ff00ff00ff08ff1cff7fff7fff7ffff","vb29vdL8Aujc6fDSvb29vb29vb29xufo5+DGvb29vb29vb29wN7r7evr2769vb29vb29vdn3+P/5+ffSvb29vb29vb3s9u7x8/fw6L29vb2+vr7C7+sR7+4u6+2/vr6+vr6+1u4AMv8GKBvu1b6+vr29vsLjH0JTUEAa3cO9vb29vb293elHc3NE4tu9vb2+vb29wejaE2xqENzmv72+vr29vdbm29tAPtrb58+9vr69vcXs4u74FBT67eXlxr6+ws/q7uv13QEF4vLr7ufc0+/v7gjs9i5SUi707Qjr38TR6fPz5g8hSUcgDeny8OrH5e/n8eJsYDc2YWvl8eXl1A=="],
+    ["凯亚","0e300f700f708ff08ff08ff18ff00ff0ef70cf70eff1fff1fff7fff7ffffffff","9PT09NjU0NTVz9je3t7e3rm5u7vE1ODi4NvIubm5ubnh4dLH1OTk4+Dg4Nzs7Ozsubm72uLu++ni4OTaxsbGxrm5uczh7+Xo7eXm38m5ubm5ub3c4ezh4ub+4d/R0dHR17m60ODl39j9AO3jwrm5uTHZyMXX49DtIh3y0725ubkjBS306OMCHiIg5cG5ubm5udMyQhDo8B4e9gfV29fk1xE2UUo4FOAEBfP7Fg0H//9RUU1RPAgJ09IE4Rkb+/T0QD9LUUH42+7p3enV5/kDNDo8TU1NEPr5+Ovt3rzTJAM3TUswRCMn/wAN9uzb7xH+OT8/PgksRggKSRPu4d7qJw=="]
   ]
 };
+>>>>
+### scripts/avatar-desc.mjs
+<<<<
+/* =========================================================================
+ * 生成 / 增量更新 public/data/avatar-desc.js（头像指纹）
+ * -------------------------------------------------------------------------
+ * 挂在 package.json 的 prebuild 上：每次 npm run build 之前自动跑一次，
+ * 所以**字典加了新角色，什么都不用做**，下次部署自动补上指纹。
+ *
+ * 逻辑：
+ *   ① 读现有指纹文件 → 已经有哪些角色；
+ *   ② 拉字典（src/config.js 里那个 IMAGE_DICT_URL）→ 字典里有哪些角色；
+ *   ③ 只补「字典有、指纹没有」的角色。
+ *      图源顺序**跟字典一致**：主源 lunaris（webp）优先，取不到才退 yatta（png）；
+ *      条目带 alt: true 的（如夏洛蒂）先走备用源 —— 和页面上的取图规则同一条。
+ *      实测两家的同一张图标算出来的指纹距离只有 0.3–2.4（不同角色之间是 100+），
+ *      所以混着用不影响识别。
+ *   没有任何新角色时 1 秒内退出；网络挂了就原样保留，绝不让构建失败。
+ *
+ * 指纹格式（和浏览器那边一致）：16×16 灰度、均值方差归一化、×40 量化成 int8，
+ * 再 base64；掩码（透明格）用十六进制，每 4 格一个字符。
+ * ========================================================================= */
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+
+const OUT = 'public/data/avatar-desc.js'
+const S = 16
+const Q = 40
+const TIMEOUT = 20000
+
+/* 解码：优先 sharp（webp / png 都吃）；没装成就退 pngjs（只能 png，等于只走 yatta） */
+let decode = null
+try {
+  const sharp = (await import('sharp')).default
+  sharp.cache(false)
+  decode = async (buf) => {
+    const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    return { data, width: info.width, height: info.height }
+  }
+} catch {
+  const { PNG } = require('pngjs')
+  decode = async (buf) => {
+    try {
+      const im = PNG.sync.read(buf)
+      return { data: im.data, width: im.width, height: im.height }
+    } catch {
+      return null
+    }
+  }
+  console.log('[avatar-desc] 没装 sharp，只认 PNG（等于只用 yatta）')
+}
+
+function dictUrl() {
+  try {
+    const src = fs.readFileSync('src/config.js', 'utf8')
+    const m = src.match(/IMAGE_DICT_URL\s*=\s*['"]([^'"]+)['"]/)
+    return m ? m[1] : ''
+  } catch {
+    return ''
+  }
+}
+
+async function grab(url, asText = false) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT)
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'avatar-desc-bot' } })
+    if (!res.ok) return null
+    return asText ? await res.text() : Buffer.from(await res.arrayBuffer())
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/* 文件里只有一句 `window.AVATAR_DESC = {…}`，塞个空对象进去跑一下就行 */
+function runInSandbox(src) {
+  const scope = {}
+  try {
+    new Function('window', src)(scope)
+  } catch {
+    return null
+  }
+  return scope
+}
+
+function loadExisting() {
+  try {
+    const scope = runInSandbox(fs.readFileSync(OUT, 'utf8'))
+    const d = scope && scope.AVATAR_DESC
+    if (!d || !Array.isArray(d.items)) return null
+    return { s: d.s || S, q: d.q || Q, items: d.items, skip: Array.isArray(d.skip) ? d.skip : [] }
+  } catch {
+    return null
+  }
+}
+
+function descFromImage(im) {
+  const vec = new Float32Array(S * S)
+  const mask = new Uint8Array(S * S)
+  const cw = im.width / S
+  const ch = im.height / S
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      let sum = 0
+      let n = 0
+      let as = 0
+      let an = 0
+      for (let yy = Math.floor(y * ch); yy < Math.floor((y + 1) * ch); yy++) {
+        for (let xx = Math.floor(x * cw); xx < Math.floor((x + 1) * cw); xx++) {
+          const i = (yy * im.width + xx) * 4
+          sum += 0.299 * im.data[i] + 0.587 * im.data[i + 1] + 0.114 * im.data[i + 2]
+          n++
+          as += im.data[i + 3]
+          an++
+        }
+      }
+      vec[y * S + x] = sum / Math.max(1, n)
+      mask[y * S + x] = as / Math.max(1, an) > 120 ? 1 : 0
+    }
+  }
+  let mu = 0
+  let c = 0
+  for (let i = 0; i < vec.length; i++) {
+    if (mask[i]) {
+      mu += vec[i]
+      c++
+    }
+  }
+  mu /= Math.max(1, c)
+  let sd = 0
+  for (let i = 0; i < vec.length; i++) if (mask[i]) sd += (vec[i] - mu) ** 2
+  sd = Math.sqrt(sd / Math.max(1, c)) || 1
+
+  const bytes = Buffer.alloc(S * S)
+  for (let i = 0; i < vec.length; i++) {
+    bytes[i] = Math.max(-127, Math.min(127, Math.round(((vec[i] - mu) / sd) * Q))) & 0xff
+  }
+  let hex = ''
+  for (let i = 0; i < mask.length; i += 4) {
+    hex += ((mask[i] | (mask[i + 1] << 1) | (mask[i + 2] << 2) | (mask[i + 3] << 3)) & 15).toString(16)
+  }
+  return [bytes.toString('base64'), hex]
+}
+
+function writeDesc(items, skips) {
+  const head = [`  s: ${S}`, `  q: ${Q}`]
+  if (skips && skips.size) head.push(`  skip: ${JSON.stringify([...skips])}`)
+  const text = `window.AVATAR_DESC = {\n${head.join(',\n')},\n  items: [\n${items
+    .map((it) => '    ' + JSON.stringify(it))
+    .join(',\n')}\n  ]\n};\n`
+  fs.mkdirSync('public/data', { recursive: true })
+  fs.writeFileSync(OUT, text)
+}
+
+const url = dictUrl()
+if (!url) {
+  console.log('[avatar-desc] src/config.js 里没找到 IMAGE_DICT_URL，跳过')
+  process.exit(0)
+}
+
+const src = await grab(url, true)
+if (!src) {
+  console.log('[avatar-desc] 字典拉不到，保留现有指纹')
+  process.exit(0)
+}
+
+const scope = runInSandbox(src)
+const dict = (scope && scope.IMAGE_DICT) || {}
+const chars = dict.characters || {}
+const cfg = (dict.config && dict.config.characters) || {}
+
+/* 图源顺序跟字典一致：条目带 alt: true 的先备用源，其余主源优先，取不到再退备用源 */
+function sourcesOf(item) {
+  const primary = item.alt && cfg.alt ? cfg.alt : cfg
+  const out = []
+  for (const s of [primary, cfg.alt]) {
+    if (!s || !s.prefix) continue
+    const u = s.prefix + item.code + (s.ext || '')
+    if (!out.includes(u)) out.push(u)
+  }
+  return out
+}
+
+const existing = loadExisting() || { s: S, q: Q, items: [], skip: [] }
+const have = new Set(existing.items.map((it) => it[0]))
+const skip = new Set(existing.skip)
+
+/* 旅行者一家（order === 1）不进这个页面，不用给指纹 */
+const missing = Object.entries(chars)
+  .map(([k, v]) => ({ name: v.name || k, code: v.key || '', alt: !!v.alt, order: v.order }))
+  .filter((x) => x.code && x.order !== 1 && !have.has(x.name) && !skip.has(x.name))
+
+if (!missing.length) {
+  console.log(`[avatar-desc] 没有新角色（已有 ${have.size} 个），跳过`)
+  process.exit(0)
+}
+
+const added = []
+const byHost = {}
+for (const it of missing) {
+  let done = false
+  for (const iconSrc of sourcesOf(it)) {
+    const buf = await grab(iconSrc)
+    if (!buf) continue
+    try {
+      const im = await decode(buf)
+      if (!im) continue
+      const [b64, hex] = descFromImage(im)
+      added.push([it.name, hex, b64])
+      const host = iconSrc.replace(/^https?:\/\//, '').split('/')[0]
+      byHost[host] = (byHost[host] || 0) + 1
+      done = true
+      break
+    } catch {
+      /* 这个源解不了，试下一个 */
+    }
+  }
+  if (!done) {
+    /* 两个源都没有这张图（还没实装的角色）→ 记下来，以后每次构建不再重试 */
+    console.log(`[avatar-desc] 取不到图，记为跳过：${it.name}（${it.code}）`)
+    skip.add(it.name)
+  }
+}
+
+if (!added.length) {
+  if (skip.size) writeDesc(existing.items, skip)
+  console.log('[avatar-desc] 一个新角色的图都没取到，保留原样')
+  process.exit(0)
+}
+
+writeDesc([...existing.items, ...added], skip)
+const where = Object.entries(byHost).map(([h, n]) => `${h} ${n}`).join(' / ')
+console.log(`[avatar-desc] 新增 ${added.length} 个（${where}）：${added.map((a) => a[0]).join('、')}`)
 >>>>
 
 == DELETES ==
 
 == CHECKS ==
-node --check src/composables/useData.js
-grep -qF 'findCells' src/composables/useData.js
-grep -qF 'AVATAR_DESC' src/composables/useData.js
-! grep -q 'toBands' src/composables/useData.js
-grep -qF "p.stage === 'match'" src/views/GiftSet.vue
+! grep -q toBands src/composables/useData.js
+grep -q 'function findCells' src/composables/useData.js
+grep -q 'function cellVec' src/composables/useData.js
+! grep -q 'export function matchName' src/composables/useData.js
+grep -q 'tesseract-core-simd-lstm.wasm.js' src/composables/useData.js
+grep -q "p.stage === 'match'" src/views/GiftSet.vue
+grep -q '"prebuild": "node scripts/avatar-desc.mjs"' package.json
+grep -q 'public/data/avatar-desc.js' scripts/avatar-desc.mjs
+grep -q 'TRAVELER' scripts/avatar-desc.mjs || grep -q 'order !== 1' scripts/avatar-desc.mjs
 test -f public/data/avatar-desc.js
-node -e 'global.window={};eval(require("fs").readFileSync("public/data/avatar-desc.js","utf8"));const n=window.AVATAR_DESC.items.length;if(n<120){console.error(n);process.exit(1)}console.log("指纹",n,"个")'
+test -f scripts/avatar-desc.mjs
+test -f public/ocr/tesseract-core-simd-lstm.wasm.js
+node --check scripts/avatar-desc.mjs
+node -e "global.window={};require('./public/data/avatar-desc.js');const d=window.AVATAR_DESC;if(!d||d.s!==16||!Array.isArray(d.items)||d.items.length<120)process.exit(1);if(!d.items.every(i=>i.length===3&&i[1].length===64&&i[2].length>=300))process.exit(1);console.log('指纹 '+d.items.length+' 条')"
+node -e "const p=require('./package.json');if(!/avatar-desc/.test(p.scripts.prebuild||'')||!p.devDependencies.sharp)process.exit(1)"
