@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
+import { charAvatarUrl, loadGlobalScript, loadGiftSetData, recognizeCharacters } from '../composables/useData.js'
 import { IMAGE_DICT_URL } from '../config.js'
 
 const KEY_OWNED = 'genshin_homeworld_gift_sets_owned_v1'
@@ -12,7 +12,7 @@ const KEY_UID = 'genshin_homeworld_gift_sets_uid_v1'
 /* 旅行者一家（本体 + 冰 / 火 / 雷 …各元素变体）不进这个页面。
    字典里 order === 1 的就是它们（见下方枚举 dict.characters 那行），
    这里按名字前缀兜底 —— 存档里可能还留着旧的「旅行者·冰」，得一并滤掉。 */
-const EXCLUDED = /^旅行者/
+const EXCLUDED = /^(旅行者|奇偶)/
 
 const loading = ref(true)
 const errorMsg = ref('')
@@ -398,6 +398,66 @@ function doReset() {
   ElMessage.success('已重置')
 }
 
+/* ---------------- 米游社角色图导入 ---------------- */
+const importOpen = ref(false)
+const importInput = ref(null)
+const importing = ref(false)
+const importProgress = ref(0)
+const importResult = ref([])
+const importPicked = ref([])
+
+function openImport() {
+  importResult.value = []
+  importPicked.value = []
+  importProgress.value = 0
+  importing.value = false
+  importOpen.value = true
+}
+
+function toggleImportPick(name) {
+  const i = importPicked.value.indexOf(name)
+  if (i >= 0) importPicked.value.splice(i, 1)
+  else importPicked.value.push(name)
+}
+
+async function onImportImage(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  importing.value = true
+  importProgress.value = 0
+  try {
+    /* 白名单 = 字典里的角色（旅行者一家已经在 charDescNames 里排除了） */
+    const list = charDescNames.value.slice()
+    const res = await recognizeCharacters(file, list, (p) => {
+      if (p.stage === 'ocr') importProgress.value = Math.min(0.95, 0.05 + p.value * 0.9)
+    })
+    if (!res.names.length) {
+      ElMessage.warning('没认出角色名 —— 换米游社「分享角色图」生成的那张原图再试')
+      return
+    }
+    importResult.value = list.filter((n) => res.names.includes(n))
+    importPicked.value = importResult.value.slice()
+    ElMessage.success(`认出 ${res.names.length} 个角色`)
+  } catch (err) {
+    ElMessage.error('识别失败：' + (err?.message || '未知错误'))
+  } finally {
+    importing.value = false
+    importProgress.value = 1
+  }
+}
+
+function applyImport(mode) {
+  const picked = sanitizeOwned(importPicked.value.slice())
+  if (!picked.length) return
+  const next = mode === 'replace' ? picked : sanitizeOwned([...owned.value, ...picked])
+  owned.value = next
+  saveOwned()
+  charCollapsed.value = true
+  importOpen.value = false
+  ElMessage.success(mode === 'replace' ? `已替换为 ${picked.length} 个角色` : `已加入 ${picked.length} 个角色`)
+}
+
 onMounted(async () => {
   try {
     const data = await loadGiftSetData()
@@ -414,10 +474,7 @@ onMounted(async () => {
         if (!item?.name || item.order === 1) continue
         tmp.set(item.name, { key, order: item.order ?? 9999 })
 
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg)
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
+        const url = charAvatarUrl(item, cfg)
         if (url) charAvatar.set(item.name, url)
       }
       tmp.forEach((v, k) => charByName.set(k, v))
@@ -509,6 +566,11 @@ onMounted(async () => {
                 <el-icon><Search /></el-icon>
               </template>
             </el-input>
+
+            <el-button size="small" class="w-full" @click="openImport">
+              <el-icon class="mr-1"><Upload /></el-icon>
+              <span>从米游社角色图导入</span>
+            </el-button>
 
             <div class="grid grid-cols-[repeat(auto-fit,minmax(48px,1fr))] gap-2">
               <el-check-tag
@@ -793,6 +855,44 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="resetOpen = false">取消</el-button>
         <el-button type="danger" @click="confirmReset">重置</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 米游社角色图导入 -->
+    <el-dialog v-model="importOpen" title="从米游社角色图导入" width="min(560px, 92vw)" :close-on-click-modal="false">
+      <div class="grid gap-3">
+        <el-text size="small" class="ah-text-muted ah-text-block">
+          米游社 → 我的角色 → 分享，把生成的那张长图传上来（多高都行）。识别在本机完成，图片不会上传。
+        </el-text>
+        <input ref="importInput" type="file" accept="image/*" class="sr-only" @change="onImportImage" />
+        <el-button type="primary" :loading="importing" @click="importInput?.click()">
+          {{ importing ? '正在识别…' : '选择图片' }}
+        </el-button>
+        <el-progress v-if="importing" :percentage="Math.round(importProgress * 100)" :stroke-width="6" />
+        <template v-if="importResult.length">
+          <el-text class="ah-text-ink font-semibold">认出 {{ importResult.length }} 个角色（点掉不要的）</el-text>
+          <div class="grid max-h-[40vh] grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2 overflow-y-auto">
+            <el-check-tag
+              v-for="name in importResult"
+              :key="name"
+              :checked="importPicked.includes(name)"
+              class="ah-gift__char"
+              :title="name"
+              @change="toggleImportPick(name)"
+            >
+              <span class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted">
+                <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                <img v-if="charAvatar.get(name)" :src="charAvatar.get(name)" alt="" class="absolute inset-0 size-full object-cover" />
+              </span>
+              <span class="text-[11px]">{{ name }}</span>
+            </el-check-tag>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="importOpen = false">取消</el-button>
+        <el-button :disabled="!importPicked.length" @click="applyImport('merge')">合并到已有</el-button>
+        <el-button type="primary" :disabled="!importPicked.length" @click="applyImport('replace')">替换全部</el-button>
       </template>
     </el-dialog>
   </el-container>

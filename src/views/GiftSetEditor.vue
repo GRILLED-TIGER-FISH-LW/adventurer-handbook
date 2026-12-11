@@ -13,7 +13,7 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { loadGlobalScript } from '../composables/useData.js'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
 import { IMAGE_DICT_URL } from '../config.js'
 
 const DRAFT_KEY = 'genshin_homeworld_gift_sets_editor_draft_v1'
@@ -740,11 +740,7 @@ onMounted(async () => {
         charKeySet.add(item.name)
         orderMap.set(item.name, order)
 
-        let url = ''
-        if (item.url) url = item.url
-        else if (cfg) {
-          url = /\.(webp|png|jpe?g)$/i.test(key) ? cfg.prefix + key : cfg.prefix + key + cfg.ext
-        }
+        const url = charAvatarUrl(item, cfg)
         if (url) avatarMap.set(item.name, url)
       }
       charList.value = tmp.sort((a, b) => a.order - b.order).map((x) => x.name)
