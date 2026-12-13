@@ -1,34 +1,92 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
 #
 # 仓库：adventurer-handbook
-# 清单名：agents-rule   → 分支 reorg-agents-rule
-# 基准：main @ a979c1f
+# 清单名：offline-menu   → 分支 reorg-offline-menu
+# 基准：main @ d371f82
 #
-# 只改已有文件（不新增）：AGENTS 第 4 条「严禁多余步骤」+ CHANGELOG 2026-12-13。
+# 不开 VPN 时菜单点不动：四个工具页全部静态 import，不再按页拉 GitHub Pages 分块。
+# 主包约 490 KB（gzip 167 KB），成功打开一次后切菜单不再联网。
 
 == MOVES ==
 
 == EDITS ==
-### AGENTS.md
+### src/router.js
 <<<<
-3. **自检**：清单里写 CHECKS，Actions 构建通过才算完成
+import { createRouter, createWebHashHistory } from 'vue-router'
+import Home from './views/Home.vue'
 >>>>
 <<<<
-3. **自检**：清单里写 CHECKS，Actions 构建通过才算完成
-4. **严禁多余步骤**：能一步做完的不要拆成三步；不重复读同一段、不为小改动反复全量验证、不跑几百步。先想清楚再动手，工具调用只花在必要处；每多一步都要有理由
+import { createRouter, createWebHashHistory } from 'vue-router'
+import Home from './views/Home.vue'
+/* 全部静态引入：不分包。GitHub Pages 在国内时好时坏，分包一被墙
+   就是「菜单点不动」—— 点一下才去拉那个分块，拉不到就什么都不发生。
+   打进主包后，只要页面成功打开过一次，之后切菜单都不用再联网。 */
+import Tales from './views/Tales.vue'
+import GiftSet from './views/GiftSet.vue'
+import TalesEditor from './views/TalesEditor.vue'
+import GiftSetEditor from './views/GiftSetEditor.vue'
+>>>>
+### src/router.js
+<<<<
+component: () => import('./views/Tales.vue'),
+>>>>
+<<<<
+component: Tales,
+>>>>
+### src/router.js
+<<<<
+component: () => import('./views/GiftSet.vue'),
+>>>>
+<<<<
+component: GiftSet,
+>>>>
+### src/router.js
+<<<<
+component: () => import('./views/TalesEditor.vue'),
+>>>>
+<<<<
+component: TalesEditor,
+>>>>
+### src/router.js
+<<<<
+component: () => import('./views/GiftSetEditor.vue'),
+>>>>
+<<<<
+component: GiftSetEditor,
+>>>>
+### README.md
+<<<<
+  **按需引入**：模板里用到哪个组件才打哪个，首屏 JS + CSS 从 410 KB 降到约 135 KB（gzip）。
+>>>>
+<<<<
+  **整站一个主包**：工具页不分包、按需引入的组件也一起打进主包，首次 JS + CSS 约 170 KB（gzip）；成功打开一次后，切菜单不再请求 GitHub Pages，国内不开 VPN 也不会点不动。
 >>>>
 ### CHANGELOG.md
 <<<<
-## 2026 年 12 月
->>>>
-<<<<
-## 2026 年 12 月
-
 ### 2026-12-13 · AGENTS 加「严禁多余步骤」
 
 - **起因**：一个小改动被拆成大量重复读取、全量验证和往返步骤，浪费 token。
 - **经过**：AGENTS 的「每次改动的铁律」第 4 条写明：能一步做完的不拆三步，不重复读同一段、不为小改动反复全量验证。
 - **结果**：后续改动的工具调用只花在必要处。
+>>>>
+<<<<
+### 2026-12-13 · AGENTS 加规则；菜单改单包，不开 VPN 也能点
+
+- **起因**：一个小改动被拆成大量重复读取、全量验证和往返步骤；不开 VPN 时工具页按需拉 GitHub Pages 分块失败，点菜单什么都不发生。
+- **经过**：AGENTS 的「每次改动的铁律」第 4 条写明：能一步做完的不拆三步，不重复读同一段、不为小改动反复全量验证；四个工具页改成静态 `import`，不再按页分包。
+- **结果**：主包约 490 KB（gzip 167 KB）；成功打开一次后，切菜单不再联网。
+>>>>
+### AGENTS.md
+<<<<
+### 站点图标
+>>>>
+<<<<
+### GitHub Pages 在国内：页面不许懒加载
+
+- **路由组件全部静态 `import`**：动态 `import()` 会按页分包，点菜单时才去 GitHub Pages 拉分块；墙着 / 半墙状态下拉不到，表现就是「菜单点不动，页面什么都不发生」。全打进主包后，只要页面成功打开过一次，切页不再联网。
+- **代价**：主包约 490 KB / gzip 167 KB。这是故意的取舍 —— 国内网络下，一次成功加载 > 每次切页都可能失败。
+
+### 站点图标
 >>>>
 
 == NEWS ==
@@ -36,8 +94,8 @@
 == DELETES ==
 
 == CHECKS ==
-grep -q '严禁多余步骤' AGENTS.md
-grep -q '2026-12-13 · AGENTS 加' CHANGELOG.md
-grep -q '不跑几百步' AGENTS.md
-
-# 跑法：整份覆盖 reorg-list.txt，清单名填 agents-rule → compare → Merge。
+grep -q "import Tales from './views/Tales.vue'" src/router.js
+! grep -q 'component: () => import' src/router.js
+grep -q '整站一个主包' README.md
+grep -q '不开 VPN 时工具页按需拉 GitHub Pages 分块失败' CHANGELOG.md
+grep -q 'GitHub Pages 在国内：页面不许懒加载' AGENTS.md
