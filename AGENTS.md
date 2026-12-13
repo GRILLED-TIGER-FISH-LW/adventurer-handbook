@@ -311,6 +311,11 @@ https://grilled-tiger-fish-lw.github.io/genshin-guide/shared/image-dict.js
 - 结论：**挂在 EP 组件上的工具类，一律带组件前缀提权**（`.el-text.ah-text-muted`、`.el-text.ah-text-gap`），别指望加载顺序。
 - 判断方法：构建后在 `dist/assets/*.css` 里搜那条规则，看它落在 `index-*.css` 还是别的分块里；要是在分块里，就必须提权。
 
+### GitHub Pages 在国内：页面不许懒加载
+
+- **路由组件全部静态 `import`**：动态 `import()` 会按页分包，点菜单时才去 GitHub Pages 拉分块；墙着 / 半墙状态下拉不到，表现就是「菜单点不动，页面什么都不发生」。全打进主包后，只要页面成功打开过一次，切页不再联网。
+- **代价**：主包约 490 KB / gzip 167 KB。这是故意的取舍 —— 国内网络下，一次成功加载 > 每次切页都可能失败。
+
 ### 站点图标
 
 - 两个站点的图标约定一致：`public/icons/favicon.ico` + `public/icons/icon-512.png`（512 原图），`index.html` 里两条 link 都走 `./icons/…`。
