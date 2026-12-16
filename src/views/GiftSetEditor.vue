@@ -648,7 +648,9 @@ function removeChar(name) {
 }
 
 function addChar(name, { requireDict = true } = {}) {
-  const trimmed = (name || '').trim()
+  /* el-autocomplete 的 select 事件给的是建议对象 { value }，不是字符串 */
+  const raw = typeof name === 'string' ? name : name?.value
+  const trimmed = String(raw ?? '').trim()
   if (!trimmed || !entry.value) return false
   if (entry.value.preferredCharacters.includes(trimmed)) return false
   if (requireDict && !charKeySet.has(trimmed)) return false
@@ -658,8 +660,9 @@ function addChar(name, { requireDict = true } = {}) {
 }
 
 /* 单条选中（来自建议列表，允许不在字典中） */
-function onCharSelect(name) {
-  addChar(name, { requireDict: false })
+function onCharSelect(item) {
+  const name = typeof item === 'string' ? item : item?.value
+  if (name) addChar(name, { requireDict: false })
   charQuery.value = ''
 }
 
