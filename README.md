@@ -71,7 +71,7 @@ SITE_BASE=/ npm run build
 
 ## 数据与共享文件
 
-- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致。
+- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致；加载 URL 统一带 `?t=时间戳`，更新后刷新即可生效，无需清缓存。
 - `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
 - 角色头像来自 `genshin-guide` 的图片字典（规则与主仓库一致）。
 - 本地存储键：

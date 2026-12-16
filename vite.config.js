@@ -7,8 +7,8 @@ import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
 const GUIDE_DICT_URLS = [
-  'https://cdn.jsdelivr.net/gh/GRILLED-TIGER-FISH-LW/genshin-guide@main/public/shared/image-dict.js',
   'https://raw.githubusercontent.com/GRILLED-TIGER-FISH-LW/genshin-guide/main/public/shared/image-dict.js',
+  'https://cdn.jsdelivr.net/gh/GRILLED-TIGER-FISH-LW/genshin-guide@main/public/shared/image-dict.js',
 ]
 const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js', import.meta.url))
 
@@ -43,7 +43,8 @@ function guideImageDict() {
       let text = null
       for (const url of GUIDE_DICT_URLS) {
         try {
-          const t = await fetchText(url, 8000)
+          const bust = `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
+          const t = await fetchText(bust, 8000)
           if (!/window\.IMAGE_DICT\s*=/.test(t)) throw new Error('内容缺少 window.IMAGE_DICT')
           text = t
           console.log('[gg-guide-image-dict] 已拉取 guide 图片字典：' + url)

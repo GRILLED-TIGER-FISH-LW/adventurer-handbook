@@ -119,6 +119,7 @@
 - 页面容器 `grid h-full grid-rows-[auto_minmax(0,1fr)_auto]`；最外层 `h-dvh overflow-hidden`。
 - **图片失败处理**：首字常驻，图片绝对定位盖在上面；`@error` 只把图片 `display = 'none'`，`@load` 恢复 `display = ''`；**不要 `target.remove()`**（会删掉 Vue 管理的节点，后续重渲染报 `insertBefore` 空指针）。套装缩略图同样隐藏节点，不删除。
 - **导出 / 序列化只读**：用副本，不改动编辑中的对象。
+- **`el-autocomplete` 的 `@select` 给的是建议对象 `{ value }`**，不是字符串；处理函数要取 `.value`（`addChar` 同时兼容字符串与对象），否则事件里抛错会被 `showFatal()` 清空 `#app`，接着报 `insertBefore`。
 - 表单输入输入即生效，不要「必须选中某项才落值」。
 - 编辑器首次打开：`init()` 无草稿自动 `loadDict` / `fetchOnline()`；导出前做校验（缺字段 / 重复 id 弹警告列表）；草稿自动存 localStorage（400ms 防抖），导出成功后清草稿。
 - 两个编辑器导入数据文件：先校验文件头（`window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {`），再 `ElMessageBox.confirm` 确认，再 `parseDataJs()`；取消或校验失败不动当前数据。
@@ -139,6 +140,7 @@
 - 路由组件全部静态 `import`；Element Plus 用 `unplugin-vue-components` 按需引入，`ElMessage` / `ElMessageBox` 样式在 `main.js` 手工引。
 - 构建期只额外依赖 `virtual:guide-image-dict`（见上）；本地兜底副本 `src/data/image-dict-fallback.js` 只保留角色头像与 order，**不要删**，构建失败时靠它。
 - 去掉 `src/config.js` 的远程字典 URL 后，不要再把运行时远程 URL 加回来。
+- `loadGlobalScript()` 自动给数据脚本 URL 追加 `?t=Date.now()`（已有 `t=` 不重复）；`tales.js` / `gift-set.js` 必须走它加载，保证打开即是新数据；构建插件拉 guide 字典同样带时间戳，raw 优先、jsDelivr 兜底。
 - 部署目标：GitHub Actions → Pages；`base` 默认 `/adventurer-handbook/`，`SITE_BASE=/` 可切根域名。
 
 ## 五、诊断套路
@@ -193,6 +195,8 @@
 - 图片失败只隐藏节点：`style.display='none'` + `@load` 恢复；直接 `remove()` 会让 Vue 报 `insertBefore`。
 - 首字兜底常驻，图片绝对定位盖在上面，失败自然露出首字。
 - 记录键不要用可见分隔符拼字符串（角色名带 `·`）；用 JSON 数组并迁移旧数据。
+- `el-autocomplete` 点选崩溃先看 `@select` 参数是对象不是字符串；`showFatal()` 清空 `#app` 后的第二个 `insertBefore` 只是余波。
+- 数据 / 字典更新后仍是旧版：`loadGlobalScript()` 和构建拉字典都要带 `?t=Date.now()`；字体等大文件除外。
 - 本地存储键名、存档字段、编辑器草稿键都不能改名；改格式必须兼容旧数据。
 - 编辑器导入 JS 数据：校验文件头 + 二次确认；`new Function` 只执行通过校验的文本。
 - 导出序列化用副本，不能改动编辑中的对象。

@@ -14,10 +14,13 @@ export function loadGlobalScript(src, globalName) {
   if (cache.has(src)) return cache.get(src)
 
   const url = /^https?:\/\//i.test(src) ? src : import.meta.env.BASE_URL + src
+  /* 数据脚本带时间戳：gift-set.js / tales.js 更新后刷新页面即可取最新，
+     不用清浏览器缓存；已经带了 t= 的地址不重复追加 */
+  const bustUrl = /[?&]t=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
 
   const task = new Promise((resolve, reject) => {
     const el = document.createElement('script')
-    el.src = url
+    el.src = bustUrl
     el.async = true
     el.onload = () => {
       const value = window[globalName]
@@ -30,7 +33,7 @@ export function loadGlobalScript(src, globalName) {
     }
     el.onerror = () => {
       cache.delete(src)
-      reject(new Error(`加载失败：${url}`))
+      reject(new Error(`加载失败：${bustUrl}`))
     }
     document.head.appendChild(el)
   })

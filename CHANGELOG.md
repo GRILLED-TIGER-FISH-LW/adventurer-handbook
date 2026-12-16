@@ -16,11 +16,11 @@
 
 ## 2026 年 12 月
 
-### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；导入校验；旅闻记录键修复
+### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；自动补全点选修复；数据脚本加时间戳
 
-- **起因**：编辑套装时新图 404 触发 `@error` 直接 `remove()` 掉 Vue 管理的 `<img>`，随后重新渲染报 `insertBefore` 空指针并把整页替换成「页面启动失败」；页面运行时仍向 GitHub Pages 拉图片字典，国内网络下会缺头像；`Tales.vue` 用 `·` 拼接完成记录，角色名带 `·` 会拆错段；两个编辑器导入 JS 数据文件无确认、无文件头校验；README / AGENTS 格式旧、有流水账。
-- **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验 `window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {` 文件头并弹确认框；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
-- **结果**：图片 404 不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
+- **起因**：编辑套装时新图 404 触发 `@error` 直接 `remove()` 掉 Vue 管理的 `<img>`，随后重新渲染报 `insertBefore` 空指针并把整页替换成「页面启动失败」；`el-autocomplete` 点选角色时 `@select` 传来的是 `{ value }` 对象，被当字符串调 `trim()` 再次触发同样的崩溃；页面运行时仍向 GitHub Pages 拉图片字典，国内网络下会缺头像；更新 `gift-set.js` / 字典后刷新仍读旧缓存；`Tales.vue` 用 `·` 拼接完成记录，角色名带 `·` 会拆错段；两个编辑器导入 JS 数据文件无确认、无文件头校验；README / AGENTS 格式旧、有流水账。
+- **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`GiftSetEditor` 的 `onCharSelect` / `addChar` 兼容建议对象 `{ value }`；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时带时间戳从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`useData.js` 的 `loadGlobalScript()` 给 `data/tales.js` / `gift-set.js` 统一追加 `?t=Date.now()`；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验文件头并弹确认框；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
+- **结果**：图片 404 与点选角色都不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages，更新数据 / 字典后刷新即可取最新；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
 
 ### 2026-12-13 · AGENTS 加规则；菜单改单包，不开 VPN 也能点
 
