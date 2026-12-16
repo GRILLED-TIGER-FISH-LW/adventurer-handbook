@@ -3,7 +3,8 @@
  * 生成时间：2026-12-16
  * ------------------------------------------------------------
  * · key 不含扩展名
- *   图片 URL = config.image.prefix + key + config.image.ext
+ *   主图 URL = config.image.prefix + key + config.image.ext（yatta）
+ *   备用图 URL = config.image.alt.prefix + key + config.image.alt.ext（nanoka）
  * · type: "exterior"（室外）| "interior"（室内）
  * · preferredCharacters 存角色中文名，按图片字典 order 升序
  * · sets 按 id 升序排列
@@ -14,7 +15,11 @@ window.HOMEWORLD_GIFT_SETS = {
   config: {
     image: {
       prefix: 'https://gi.yatta.moe/assets/UI/furnitureSuite/',
-      ext: '.png'
+      ext: '.png',
+      alt: {
+        prefix: 'https://static.nanoka.cc/assets/gi/',
+        ext: '.webp'
+      }
     }
   },
 
@@ -38,8 +43,8 @@ window.HOMEWORLD_GIFT_SETS = {
   sets: [
     { id: 1, key: 'UI_Home_Suite_Interior_Mond_Room_Of_Recollection', name: '诗歌沉思间', type: 'interior', region: '蒙德', preferredCharacters: ['丽莎', '菲谢尔', '琴', '莫娜', '优菈', '塔利雅', '杜林'] },
     { id: 2, key: 'UI_Home_Suite_Interior_Mond_Room_Of_Whispers', name: '柔风低语间', type: 'interior', region: '蒙德', preferredCharacters: ['芭芭拉', '诺艾尔', '优菈'] },
-    { id: 3, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Clouds', name: '绯云文斋', type: 'interior', region: '璃月', preferredCharacters: ['行秋', '凝光', '钟离', '云堇', '白术', '蓝砚', '兹白'] },
-    { id: 4, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Dreams', name: '烟霞入梦阁', type: 'interior', region: '璃月', preferredCharacters: ['重云', '刻晴', '甘雨', '胡桃', '烟绯', '嘉明'] },
+    { id: 3, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Clouds', name: '绯云文斋', type: 'interior', region: '璃月', preferredCharacters: ['行秋', '凝光', '钟离', '云堇', '白术', '蓝砚', '兹白', '青枰'] },
+    { id: 4, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Dreams', name: '烟霞入梦阁', type: 'interior', region: '璃月', preferredCharacters: ['重云', '刻晴', '甘雨', '胡桃', '烟绯', '嘉明', '萍末'] },
     { id: 5, key: 'UI_Home_Suite_Interior_Common_Arcane_Laboratory', name: '秘术研究所', type: 'interior', region: '蒙德', preferredCharacters: ['丽莎', '砂糖', '可莉', '阿贝多', '布伦妮'] },
     { id: 6, key: 'UI_Home_Suite_Interior_Common_Scented_Kitchen', name: '柴烟庖屋', type: 'interior', region: '璃月', preferredCharacters: ['雷泽', '香菱', '莫娜', '达达利亚', '魈', '瑶瑶', '米卡', '白术'] },
     { id: 7, key: 'UI_Home_Suite_Exterior_Common_Blacksmith_Shop', name: '兵刃锻造站', type: 'exterior', region: '蒙德', preferredCharacters: ['班尼特', '诺艾尔', '迪卢克', '迪奥娜', '法尔伽'] },
@@ -47,7 +52,7 @@ window.HOMEWORLD_GIFT_SETS = {
     { id: 9, key: 'UI_Home_Suite_Exterior_Mond_Floral_Garden', name: '花鸟公园', type: 'exterior', region: '蒙德', preferredCharacters: ['凯亚', '芭芭拉', '琴', '温迪', '罗莎莉亚', '塔利雅'] },
     { id: 10, key: 'UI_Home_Suite_Exterior_Liyue_All_Delicacy', name: '千家饔飧坊', type: 'exterior', region: '璃月', preferredCharacters: ['香菱', '北斗', '达达利亚', '辛焱', '甘雨', '夜兰', '嘉明', '闲云'] },
     { id: 11, key: 'UI_Home_Suite_Exterior_Liyue_Shopping_Street', name: '百里琳琅街', type: 'exterior', region: '璃月', preferredCharacters: ['行秋', '凝光', '刻晴', '钟离', '烟绯', '云堇', '申鹤', '蓝砚'] },
-    { id: 12, key: 'UI_Home_Suite_Exterior_Liyue_Qingce_Village', name: '轻策闲云居', type: 'exterior', region: '璃月', preferredCharacters: ['七七', '辛焱', '魈', '胡桃', '申鹤', '夜兰', '瑶瑶', '闲云', '兹白'] },
+    { id: 12, key: 'UI_Home_Suite_Exterior_Liyue_Qingce_Village', name: '轻策闲云居', type: 'exterior', region: '璃月', preferredCharacters: ['七七', '辛焱', '魈', '胡桃', '申鹤', '夜兰', '瑶瑶', '闲云', '兹白', '青枰', '萍末'] },
     { id: 13, key: 'UI_Home_Suite_Exterior_Common_Domu_Camp', name: '狩猎与歌舞之营', type: 'exterior', region: '蒙德', preferredCharacters: ['安柏', '北斗', '砂糖', '可莉', '埃洛伊', '洛恩'] },
     { id: 14, key: 'UI_Home_Suite_Exterior_Common_Journey_Of_Abyss', name: '星辰与深渊之旅', type: 'exterior', region: '蒙德', preferredCharacters: ['菲谢尔', '班尼特', '重云', '七七', '阿贝多', '埃洛伊', '米卡'] },
     { id: 15, key: 'UI_Home_Suite_Exterior_Common_Dawn_Orchard', name: '晨曦果园', type: 'exterior', region: '蒙德', preferredCharacters: ['凯亚', '迪卢克', '温迪', '罗莎莉亚'] },

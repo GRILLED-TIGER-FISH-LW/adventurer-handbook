@@ -86,6 +86,23 @@ const getOrder = (name) => charByName.get(name)?.order ?? 9999
 const sanitizeOwned = (list) =>
   Array.isArray(list) ? list.filter((x) => typeof x === 'string' && !EXCLUDED.test(x)) : []
 
+/* 套装图：主源（yatta）失败时切备用源（nanoka），两个都失败才隐藏。
+   只改 style / src，绝不 remove 节点 —— Vue 管理的 DOM 不能动。 */
+function onSetImgError(ev, alt) {
+  const img = ev.target
+  if (alt && img.dataset.altTried !== '1') {
+    img.dataset.altTried = '1'
+    img.src = alt
+    return
+  }
+  img.style.display = 'none'
+}
+
+function onSetImgLoad(ev) {
+  ev.target.style.display = ''
+  delete ev.target.dataset.altTried
+}
+
 const cardMap = computed(() => {
   const ownedSet = new Set(owned.value)
   const map = new Map()
@@ -121,6 +138,10 @@ const cardMap = computed(() => {
       progress,
       done: doneArr,
       thumb: set.key && imageConfig ? imageConfig.prefix + set.key + imageConfig.ext : '',
+      thumbAlt:
+        set.key && imageConfig?.alt
+          ? imageConfig.alt.prefix + set.key + imageConfig.alt.ext
+          : '',
     })
   }
   return map
@@ -568,8 +589,8 @@ onMounted(async () => {
                     alt=""
                     loading="lazy"
                     class="size-full object-contain"
-                    @error="(ev) => (ev.target.style.display = 'none')"
-                    @load="(ev) => (ev.target.style.display = '')"
+                    @error="onSetImgError($event, cardMap.get(s.key)?.thumbAlt)"
+                    @load="onSetImgLoad"
                   />
                   <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
                     推荐
@@ -708,8 +729,8 @@ onMounted(async () => {
                     alt=""
                     loading="lazy"
                     class="size-full object-contain"
-                    @error="(ev) => (ev.target.style.display = 'none')"
-                    @load="(ev) => (ev.target.style.display = '')"
+                    @error="onSetImgError($event, cardMap.get(s.key)?.thumbAlt)"
+                    @load="onSetImgLoad"
                   />
                 </span>
 
