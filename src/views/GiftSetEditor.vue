@@ -202,18 +202,38 @@ function normalizeData(input) {
 
 function setImageUrl(set) {
   if (!set?.key || !data.value?.config?.image) return ''
-  const { prefix, ext } = data.value.config.image
-  return prefix + set.key + ext
+  const img = data.value.config.image
+  const src = set.alt && img.alt ? img.alt : img
+  return src.prefix + set.key + src.ext
 }
 
 function setImageAltUrl(set) {
   if (!set?.key || !data.value?.config?.image?.alt) return ''
-  const { prefix, ext } = data.value.config.image.alt
-  return prefix + set.key + ext
+  const img = data.value.config.image
+  const src = set.alt ? img : img.alt
+  return src.prefix + set.key + src.ext
+}
+
+function setSetAlt(value) {
+  if (!entry.value) return
+  if (value) entry.value.alt = true
+  else delete entry.value.alt
+  urlInput.value = setImageUrl(entry.value)
+  urlInvalid.value = false
+  urlHint.value = entry.value.key ? `key: ${entry.value.key}` : ''
+  markDirty()
+}
+
+function isAltImageUrl(text) {
+  const altPrefix = data.value?.config?.image?.alt?.prefix
+  if (!altPrefix) return false
+  const s = String(text || '')
+  return s.startsWith(altPrefix) || /static\.nanoka\.cc\/assets\/gi\//i.test(s)
 }
 
 /* ---------- 派生 ---------- */
 const setCount = computed(() => data.value?.sets.length ?? 0)
+const hasAltImage = computed(() => !!data.value?.config?.image?.alt?.prefix)
 
 const typeOptions = [
   { value: 'interior', label: '室内' },
@@ -389,9 +409,9 @@ function serializeData(d) {
       .join(', ')
     lines.push(
       `    { id: ${s.id}, key: '${escJs(s.key)}', name: '${escJs(s.name)}', ` +
-        `type: '${escJs(s.type)}', region: '${escJs(s.region)}', preferredCharacters: [${chars}] }${
-          i === sorted.length - 1 ? '' : ','
-        }`,
+        `type: '${escJs(s.type)}', region: '${escJs(s.region)}', preferredCharacters: [${chars}]${
+          s.alt ? ', alt: true' : ''
+        } }${i === sorted.length - 1 ? '' : ','}`,
     )
   })
 
@@ -630,10 +650,21 @@ function tryApplyUrl(text) {
     return
   }
 
-  if (key === entry.value.key) return
+  const nextAlt = isAltImageUrl(normalized)
+  if (key === entry.value.key) {
+    if (nextAlt === !!entry.value.alt) return
+    urlInvalid.value = false
+    if (nextAlt) entry.value.alt = true
+    else delete entry.value.alt
+    urlHint.value = `key: ${key}`
+    markDirty()
+    return
+  }
 
   urlInvalid.value = false
   entry.value.key = key
+  if (nextAlt) entry.value.alt = true
+  else delete entry.value.alt
 
   const t = inferType(key)
   if (t) entry.value.type = t
@@ -670,7 +701,11 @@ function recognizeUrl() {
     return
   }
   if (key === entry.value?.key) {
-    ElMessage('URL 未变化，无需重新识别')
+    if (isAltImageUrl(v) === !!entry.value.alt) {
+      ElMessage('URL 未变化，无需重新识别')
+      return
+    }
+    tryApplyUrl(v)
     return
   }
   tryApplyUrl(v)
@@ -1374,7 +1409,17 @@ onBeforeUnmount(() => {
 
             <!-- 图片 URL -->
             <div class="grid gap-2">
-              <el-text size="small" class="ah-text-muted font-medium">套装图 URL</el-text>
+              <div class="flex min-w-0 items-center gap-2">
+                <el-text size="small" class="ah-text-muted font-medium min-w-0 flex-1">套装图 URL</el-text>
+                <el-checkbox
+                  v-if="hasAltImage"
+                  :model-value="!!entry.alt"
+                  size="small"
+                  @change="setSetAlt"
+                >
+                  用备用源
+                </el-checkbox>
+              </div>
               <div class="flex items-center gap-2">
                 <el-input
                   v-model="urlInput"

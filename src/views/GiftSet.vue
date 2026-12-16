@@ -133,15 +133,20 @@ const cardMap = computed(() => {
         }
     }
 
+    const mainThumb =
+      set.key && imageConfig ? imageConfig.prefix + set.key + imageConfig.ext : ''
+    const altThumb =
+      set.key && imageConfig?.alt
+        ? imageConfig.alt.prefix + set.key + imageConfig.alt.ext
+        : ''
+    const useAlt = !!set.alt && !!altThumb
+
     map.set(set.key, {
       chars,
       progress,
       done: doneArr,
-      thumb: set.key && imageConfig ? imageConfig.prefix + set.key + imageConfig.ext : '',
-      thumbAlt:
-        set.key && imageConfig?.alt
-          ? imageConfig.alt.prefix + set.key + imageConfig.alt.ext
-          : '',
+      thumb: useAlt ? altThumb : mainThumb,
+      thumbAlt: useAlt ? mainThumb : altThumb,
     })
   }
   return map
