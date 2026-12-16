@@ -1,4 +1,7 @@
+import dictRaw from 'virtual:guide-image-dict'
+
 const cache = new Map()
+let dictCache = null
 
 /**
  * 从 public/ 加载「挂全局变量」的数据脚本，同一 src 只请求一次。
@@ -38,6 +41,26 @@ export function loadGlobalScript(src, globalName) {
 
 export const loadTalesData = () => loadGlobalScript('data/tales.js', 'TRAVELERS_TALES')
 export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
+
+/* 图片字典在构建时从 genshin-guide 抓一份打进主包（构建失败用 src/data/ 的兜底副本），
+   运行时不再请求 GitHub Pages。文本里是 window.IMAGE_DICT = {...}，执行一次拿对象。 */
+export function loadImageDict() {
+  if (dictCache) return dictCache
+  const prev = window.IMAGE_DICT
+  try {
+    window.IMAGE_DICT = undefined
+    new Function(dictRaw)()
+    if (!window.IMAGE_DICT) throw new Error('图片字典内置文本无效')
+    dictCache = window.IMAGE_DICT
+    return dictCache
+  } catch (e) {
+    console.warn('图片字典加载失败：' + (e?.message || e))
+    return null
+  } finally {
+    if (prev === undefined) delete window.IMAGE_DICT
+    else window.IMAGE_DICT = prev
+  }
+}
 
 
 /* =========================================================================
