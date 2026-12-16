@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Back,
   Delete,
+  Document,
   Download,
   Plus,
   Refresh,
@@ -19,6 +20,11 @@ const DRAFT_KEY = 'genshin_homeworld_gift_sets_editor_draft_v1'
 const DATA_URL = 'data/gift-set.js'
 const FILE_NAME = DATA_URL.split('/').pop()
 const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.HOMEWORLD_GIFT_SETS\s*=\s*\{/
+const LOG_KEY = 'genshin_homeworld_gift_sets_editor_log_v1'
+const MAX_LOG = 10
+const NANOKA_MANIFEST = 'https://static.nanoka.cc/manifest.json'
+const NANOKA_GI = 'https://static.nanoka.cc/gi'
+const FIELD_LABEL = { name: '名称', key: 'key', type: '室内 / 室外', chars: '偏好角色' }
 
 /* 批量输入分隔符：空格 / 全角逗号 / 半角逗号 / 顿号 / 分号 */
 const CHAR_SPLIT_RE = /[\s，,、;；]+/
@@ -52,6 +58,15 @@ const renumberOpen = ref(false)
 const exportOpen = ref(false)
 const warnings = ref([])
 
+/* 从源匹配 / 同步日志 / 冲突确认 */
+const syncing = ref(false)
+const conflicts = ref([])
+const useSource = ref([])
+const conflictOpen = ref(false)
+const reportOpen = ref(false)
+const log = ref([])
+const logOpened = ref([0])
+
 /* ---------- 常量 / 工具 ---------- */
 const REGION_CODE_MAP = {
   mond: '蒙德',
@@ -68,6 +83,10 @@ const BASE_REGIONS = ['蒙德', '璃月', '稻妻', '须弥', '枫丹', '纳塔'
 const DEFAULT_IMAGE = {
   prefix: 'https://gi.yatta.moe/assets/UI/furnitureSuite/',
   ext: '.png',
+  alt: {
+    prefix: 'https://static.nanoka.cc/assets/gi/',
+    ext: '.webp',
+  },
 }
 
 const typeLabel = (t) => (t === 'exterior' ? '室外' : t === 'interior' ? '室内' : '?')
@@ -121,7 +140,13 @@ function parseSetUrl(text) {
 
 function defaultData() {
   return {
-    config: { image: { ...DEFAULT_IMAGE } },
+    config: {
+      image: {
+        prefix: DEFAULT_IMAGE.prefix,
+        ext: DEFAULT_IMAGE.ext,
+        alt: { ...DEFAULT_IMAGE.alt },
+      },
+    },
     meta: { total: 0, updatedAt: '', source: '' },
     regions: BASE_REGIONS.slice(),
     sets: [],
@@ -136,6 +161,11 @@ function normalizeData(input) {
   else {
     d.config.image.prefix ||= base.config.image.prefix
     d.config.image.ext ||= base.config.image.ext
+    if (!d.config.image.alt) d.config.image.alt = { ...base.config.image.alt }
+    else {
+      d.config.image.alt.prefix ||= base.config.image.alt.prefix
+      d.config.image.alt.ext ||= base.config.image.alt.ext
+    }
   }
   if (!d.meta) d.meta = { ...base.meta }
   if (!Array.isArray(d.sets)) d.sets = []
@@ -173,6 +203,12 @@ function normalizeData(input) {
 function setImageUrl(set) {
   if (!set?.key || !data.value?.config?.image) return ''
   const { prefix, ext } = data.value.config.image
+  return prefix + set.key + ext
+}
+
+function setImageAltUrl(set) {
+  if (!set?.key || !data.value?.config?.image?.alt) return ''
+  const { prefix, ext } = data.value.config.image.alt
   return prefix + set.key + ext
 }
 
@@ -311,7 +347,8 @@ function serializeData(d) {
   lines.push(' * 生成时间：' + todayStr())
   lines.push(' * ------------------------------------------------------------')
   lines.push(' * · key 不含扩展名')
-  lines.push(' *   图片 URL = config.image.prefix + key + config.image.ext')
+  lines.push(' *   主图 URL = config.image.prefix + key + config.image.ext（yatta）')
+  lines.push(' *   备用图 URL = config.image.alt.prefix + key + config.image.alt.ext（nanoka）')
   lines.push(' * · type: "exterior"（室外）| "interior"（室内）')
   lines.push(' * · preferredCharacters 存角色中文名，按图片字典 order 升序')
   lines.push(' * · sets 按 id 升序排列')
@@ -322,7 +359,11 @@ function serializeData(d) {
   lines.push('  config: {')
   lines.push('    image: {')
   lines.push(`      prefix: '${escJs(d.config.image.prefix)}',`)
-  lines.push(`      ext: '${escJs(d.config.image.ext)}'`)
+  lines.push(`      ext: '${escJs(d.config.image.ext)}',`)
+  lines.push('      alt: {')
+  lines.push(`        prefix: '${escJs(d.config.image.alt?.prefix || DEFAULT_IMAGE.alt.prefix)}',`)
+  lines.push(`        ext: '${escJs(d.config.image.alt?.ext || DEFAULT_IMAGE.alt.ext)}'`)
+  lines.push('      }')
   lines.push('    }')
   lines.push('  },')
   lines.push('')
@@ -732,13 +773,293 @@ function fetchCharSuggestions(queryString, cb) {
   cb(list.map((value) => ({ value })))
 }
 
+/* ---------- 从源匹配（nanoka） ---------- */
+async function fetchNanokaJson(url) {
+  const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return res.json()
+}
+
+async function fetchNanokaGiftSets() {
+  const manifest = await fetchNanokaJson(NANOKA_MANIFEST)
+  const version = manifest?.gi?.latest
+  if (!version) throw new Error('manifest 缺少 gi.latest')
+  const [suite, chars] = await Promise.all([
+    fetchNanokaJson(`${NANOKA_GI}/${version}/suite.json`),
+    fetchNanokaJson(`${NANOKA_GI}/${version}/character.json`),
+  ])
+  const list = Object.entries(suite || {})
+    .filter(([, v]) => v && (v.type === 'IG' || v.type === 'OG'))
+    .map(([id, v]) => ({
+      nanokaId: Number(id),
+      key: String(v.icon || ''),
+      name: String(v.zh || ''),
+      type: v.type === 'IG' ? 'interior' : 'exterior',
+      preferredCharacters: (Array.isArray(v.favorite) ? v.favorite : [])
+        .map((fid) => chars?.[String(fid)]?.zh || '')
+        .filter(Boolean),
+    }))
+    .filter((x) => x.key)
+    .sort((a, b) => a.nanokaId - b.nanokaId)
+  if (!list.length) throw new Error('源里没有赠礼套装')
+  return { version, list }
+}
+
+const sortChars = (list) =>
+  [...new Set((list || []).filter((x) => typeof x === 'string' && x))].sort(
+    (a, b) => (orderMap.get(a) ?? 9999) - (orderMap.get(b) ?? 9999),
+  )
+
+const sameChars = (a, b) => {
+  const x = sortChars(a)
+  const y = sortChars(b)
+  return x.length === y.length && x.every((n, i) => n === y[i])
+}
+
+function loadLog() {
+  try {
+    const raw = localStorage.getItem(LOG_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    log.value = Array.isArray(arr) ? arr.slice(0, MAX_LOG) : []
+  } catch {
+    log.value = []
+  }
+}
+
+function saveLog() {
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify(log.value))
+  } catch {}
+}
+
+function whenLog(ts) {
+  const d = new Date(ts)
+  const p2 = (n) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`
+}
+
+function logSummary(e) {
+  const bits = []
+  if (e.added?.length) bits.push(`+${e.added.length}`)
+  if (e.changed?.length) bits.push(`~${e.changed.length}`)
+  if (e.kept?.length) bits.push(`保留 ${e.kept.length}`)
+  return bits.length ? bits.join(' · ') : '无变化'
+}
+
+async function onSync() {
+  if (!data.value) {
+    ElMessage.error('数据未加载')
+    return
+  }
+  syncing.value = true
+  try {
+    const source = await fetchNanokaGiftSets()
+    const local = data.value.sets.slice()
+    const before = local.map((s) => JSON.parse(JSON.stringify(s)))
+    const byKey = new Map()
+    const byName = new Map()
+    local.forEach((s) => {
+      if (s.key && !byKey.has(s.key)) byKey.set(s.key, s)
+      if (s.name && !byName.has(s.name)) byName.set(s.name, s)
+    })
+
+    const used = new Set()
+    const nextConflicts = []
+    const rows = []
+    const added = []
+    const kept = []
+    const keepKey = entry.value?.key || ''
+    const keepName = entry.value?.name || ''
+
+    const pushConflict = (rowId, row, field, mine, theirs, applyValue) => {
+      nextConflicts.push({
+        rowId,
+        rowKey: row.key || '',
+        rowName: row.name || '',
+        field,
+        mine: String(mine ?? ''),
+        theirs: String(theirs ?? ''),
+        applyValue,
+      })
+    }
+
+    source.list.forEach((src, index) => {
+      const prev = byKey.get(src.key) || byName.get(src.name) || null
+      const srcChars = sortChars(src.preferredCharacters)
+      const makeNew = () => ({
+        id: index + 1,
+        key: src.key,
+        name: src.name,
+        type: src.type,
+        region: inferRegion(src.key) || '',
+        preferredCharacters: srcChars,
+      })
+
+      if (!prev || used.has(prev)) {
+        const row = makeNew()
+        rows.push(row)
+        added.push({ key: row.key, name: row.name })
+        if (row.region && !data.value.regions.includes(row.region)) data.value.regions.push(row.region)
+        return
+      }
+
+      used.add(prev)
+      const next = JSON.parse(JSON.stringify(prev))
+      next.id = index + 1
+      if (!next.region) {
+        next.region = inferRegion(src.key) || ''
+        if (next.region && !data.value.regions.includes(next.region)) data.value.regions.push(next.region)
+      }
+
+      if (!next.key) next.key = src.key
+      else if (src.key && next.key !== src.key) {
+        pushConflict(next.id, prev, 'key', next.key, src.key, src.key)
+      }
+
+      if (!next.name) next.name = src.name
+      else if (src.name && next.name !== src.name) {
+        pushConflict(next.id, prev, 'name', next.name, src.name, src.name)
+      }
+
+      if (!next.type) next.type = src.type
+      else if (src.type && next.type !== src.type) {
+        pushConflict(next.id, prev, 'type', typeLabel(next.type), typeLabel(src.type), src.type)
+      }
+
+      if (srcChars.length) {
+        const mineChars = sortChars(next.preferredCharacters)
+        if (!mineChars.length) next.preferredCharacters = srcChars
+        else if (!sameChars(mineChars, srcChars)) {
+          pushConflict(
+            next.id,
+            prev,
+            'chars',
+            mineChars.join('、'),
+            srcChars.join('、'),
+            srcChars,
+          )
+        }
+      }
+      rows.push(next)
+    })
+
+    let nextId = rows.length + 1
+    local
+      .filter((s) => !used.has(s))
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      .forEach((s) => {
+        const row = JSON.parse(JSON.stringify(s))
+        row.id = nextId++
+        rows.push(row)
+        kept.push({ key: row.key, name: row.name })
+      })
+
+    /* 日志：对比同步前后的实际变化 */
+    const beforeByKey = new Map()
+    const beforeByName = new Map()
+    before.forEach((s) => {
+      if (s.key && !beforeByKey.has(s.key)) beforeByKey.set(s.key, s)
+      if (s.name && !beforeByName.has(s.name)) beforeByName.set(s.name, s)
+    })
+    const changed = []
+    rows.forEach((row) => {
+      const prev = beforeByKey.get(row.key) || beforeByName.get(row.name)
+      if (!prev) return
+      const fields = []
+      if ((prev.name || '') !== (row.name || '')) fields.push(FIELD_LABEL.name)
+      if ((prev.key || '') !== (row.key || '')) fields.push(FIELD_LABEL.key)
+      if ((prev.type || '') !== (row.type || '')) fields.push(FIELD_LABEL.type)
+      if (!sameChars(prev.preferredCharacters || [], row.preferredCharacters || [])) {
+        fields.push(FIELD_LABEL.chars)
+      }
+      if (fields.length) changed.push({ key: row.key, name: row.name, fields })
+    })
+
+    data.value.sets = rows
+    data.value.meta = {
+      ...(data.value.meta || {}),
+      total: rows.length,
+      updatedAt: todayStr(),
+      source: `nanoka.cc ${source.version}`,
+    }
+
+    if (keepKey || keepName) {
+      const found =
+        rows.find((r) => keepKey && r.key === keepKey) ||
+        (keepName ? rows.find((r) => r.name === keepName) : null)
+      if (found) {
+        selectedId.value = found.id
+        idInput.value = String(found.id)
+      } else {
+        selectedId.value = null
+        isNew.value = false
+        mobilePane.value = 'list'
+      }
+    } else if (selectedId.value != null && !rows.some((r) => r.id === selectedId.value)) {
+      selectedId.value = null
+      isNew.value = false
+      mobilePane.value = 'list'
+    }
+
+    if (changed.length || added.length || kept.length || nextConflicts.length) markDirty()
+
+    const entryLog = {
+      at: Date.now(),
+      version: source.version,
+      total: rows.length,
+      added,
+      changed,
+      kept,
+      conflictCount: nextConflicts.length,
+    }
+    log.value = [entryLog, ...log.value].slice(0, MAX_LOG)
+    saveLog()
+
+    if (nextConflicts.length) {
+      conflicts.value = nextConflicts
+      useSource.value = nextConflicts.map(() => false)
+      conflictOpen.value = true
+    } else {
+      logOpened.value = [0]
+      reportOpen.value = true
+    }
+  } catch (err) {
+    ElMessage.error('同步失败：' + (err?.message || err))
+  } finally {
+    syncing.value = false
+  }
+}
+
+function confirmConflicts() {
+  const picked = conflicts.value.filter((_, i) => useSource.value[i])
+  conflictOpen.value = false
+  for (const c of picked) {
+    const row = data.value?.sets.find((s) => s.id === c.rowId)
+    if (!row) continue
+    if (c.field === 'name') row.name = c.applyValue
+    else if (c.field === 'key') row.key = c.applyValue
+    else if (c.field === 'type') row.type = c.applyValue
+    else if (c.field === 'chars') row.preferredCharacters = [...(c.applyValue || [])]
+  }
+  conflicts.value = []
+  if (picked.length) markDirty()
+}
+
 /* ---------- 图片兜底 ---------- */
-function onImgError(e) {
-  e.target.style.display = 'none'
+/* 套装图：yatta 失败后用 nanoka 再试一次，两个都失败才隐藏；只改 src / style，不动节点 */
+function onImgError(e, alt) {
+  const img = e.target
+  if (alt && img.dataset.altTried !== '1') {
+    img.dataset.altTried = '1'
+    img.src = alt
+    return
+  }
+  img.style.display = 'none'
 }
 
 function onImgLoad(e) {
   e.target.style.display = ''
+  delete e.target.dataset.altTried
 }
 
 function onBeforeUnload(e) {
@@ -750,6 +1071,7 @@ function onBeforeUnload(e) {
 /* ---------- 启动 ---------- */
 onMounted(async () => {
   try {
+    loadLog()
     const dict = loadImageDict()
 
     if (dict?.characters) {
@@ -800,29 +1122,39 @@ onBeforeUnmount(() => {
 <template>
   <el-container class="ah-gift-ed ah-shell ah-shell--split" direction="vertical">
     <!-- 工具条 -->
-    <div class="flex items-center gap-2 border-b border-line bg-canvas p-2">
-      <span
-        v-if="dirty"
-        class="size-2 shrink-0 rounded-full bg-danger"
-        role="status"
-        aria-label="有未导出的修改"
-      ></span>
-      <el-text size="small" class="ah-text-muted">{{ data ? `${setCount} 条` : '数据未加载' }}</el-text>
+    <div class="grid grid-cols-1 gap-2 border-b border-line bg-canvas p-2">
+      <div class="flex items-center gap-2">
+        <span
+          v-if="dirty"
+          class="size-2 shrink-0 rounded-full bg-danger"
+          role="status"
+          aria-label="有未导出的修改"
+        ></span>
+        <el-text size="small" class="ah-text-muted">{{ data ? `${setCount} 条` : '数据未加载' }}</el-text>
+      </div>
 
-      <div class="min-w-0 flex-1"></div>
-
-      <el-button size="small" @click="reloadOpen = true">
-        <el-icon><Refresh /></el-icon>
-        <span>重载</span>
-      </el-button>
-      <el-button size="small" @click="fileInput?.click()">
-        <el-icon><Upload /></el-icon>
-        <span>导入</span>
-      </el-button>
-      <el-button size="small" @click="startExport">
-        <el-icon><Download /></el-icon>
-        <span>导出</span>
-      </el-button>
+      <div class="grid grid-cols-6 gap-2">
+        <el-button type="primary" class="col-span-3" :loading="syncing" @click="onSync">
+          <el-icon><Refresh /></el-icon>
+          <span>从源匹配</span>
+        </el-button>
+        <el-button class="col-span-3" :disabled="syncing" @click="reportOpen = true">
+          <el-icon><Document /></el-icon>
+          <span>日志</span>
+        </el-button>
+        <el-button class="col-span-2" @click="reloadOpen = true">
+          <el-icon><Refresh /></el-icon>
+          <span>重载</span>
+        </el-button>
+        <el-button class="col-span-2" @click="fileInput?.click()">
+          <el-icon><Upload /></el-icon>
+          <span>导入</span>
+        </el-button>
+        <el-button class="col-span-2" @click="startExport">
+          <el-icon><Download /></el-icon>
+          <span>导出</span>
+        </el-button>
+      </div>
       <input
         ref="fileInput"
         type="file"
@@ -912,7 +1244,7 @@ onBeforeUnmount(() => {
                 alt=""
                 loading="lazy"
                 class="size-full object-contain"
-                @error="onImgError"
+                @error="onImgError($event, setImageAltUrl(s))"
                 @load="onImgLoad"
               />
             </span>
@@ -981,7 +1313,7 @@ onBeforeUnmount(() => {
                   :src="setImageUrl(entry)"
                   alt=""
                   class="size-full object-contain"
-                  @error="onImgError"
+                  @error="onImgError($event, setImageAltUrl(entry))"
                   @load="onImgLoad"
                 />
                 <span v-else class="text-[10px] text-faint">未设置图</span>
@@ -1196,6 +1528,110 @@ onBeforeUnmount(() => {
       <template #footer>
         <el-button @click="renumberOpen = false">取消</el-button>
         <el-button type="danger" @click="doRenumber">重排</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 冲突：用源里的值还是保留我的 -->
+    <el-dialog v-model="conflictOpen" title="有和源不一样的地方" width="92%" align-center>
+      <div class="grid grid-cols-1 gap-2">
+        <el-text size="small" class="ah-text-muted">
+          共 {{ conflicts.length }} 项。勾选 = 用源里的值，不勾 = 保留你的；ID 会按源里的顺序从 1 重新排列。
+        </el-text>
+        <div
+          v-for="(c, i) in conflicts"
+          :key="`${c.rowId}-${c.field}`"
+          class="flex min-w-0 items-start gap-2 rounded-ctl border border-line-2 p-2"
+        >
+          <el-checkbox v-model="useSource[i]" />
+          <span class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
+            <el-text size="small" class="text-ink">
+              {{ c.rowName || c.rowKey }} · {{ FIELD_LABEL[c.field] || c.field }}
+            </el-text>
+            <el-text size="small" truncated class="ah-text-muted">我的：{{ c.mine }}</el-text>
+            <el-text size="small" truncated class="ah-text-muted">源的：{{ c.theirs }}</el-text>
+          </span>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="conflictOpen = false">取消</el-button>
+        <el-button type="primary" @click="confirmConflicts">应用选择</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 同步日志 -->
+    <el-dialog v-model="reportOpen" title="同步日志" width="92%" align-center>
+      <el-empty
+        v-if="!log.length"
+        description="还没有记录。点上面的「从源匹配」，这里会记下每次的变化。"
+      />
+      <el-collapse v-else v-model="logOpened">
+        <el-collapse-item v-for="(e, i) in log" :key="e.at" :name="i">
+          <template #title>
+            <span class="flex min-w-0 items-baseline gap-2 text-xs">
+              <span class="shrink-0 text-muted">{{ whenLog(e.at) }}</span>
+              <span class="min-w-0 flex-1 truncate font-medium text-ink">{{ logSummary(e) }}</span>
+            </span>
+          </template>
+
+          <div class="grid gap-3">
+            <p class="text-xs text-muted">
+              nanoka {{ e.version }} · 共 {{ e.total }} 条
+              <span v-if="e.conflictCount"> · 待确认冲突 {{ e.conflictCount }} 项</span>
+            </p>
+
+            <section v-if="e.added?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">新增 {{ e.added.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.added"
+                  :key="'a' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs"
+                >
+                  <span class="shrink-0 text-body">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate text-muted">{{ r.key }}</span>
+                </li>
+              </ul>
+            </section>
+
+            <section v-if="e.changed?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">有差异 {{ e.changed.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.changed"
+                  :key="'c' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs"
+                >
+                  <span class="shrink-0 text-body">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate text-muted">{{ r.fields?.join('、') }}</span>
+                </li>
+              </ul>
+            </section>
+
+            <section v-if="e.kept?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">本地保留 {{ e.kept.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.kept"
+                  :key="'k' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted"
+                >
+                  <span class="shrink-0">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate">{{ r.key }}</span>
+                </li>
+              </ul>
+            </section>
+
+            <p
+              v-if="!e.added?.length && !e.changed?.length && !e.kept?.length"
+              class="text-xs text-muted"
+            >
+              这次没有任何变化。
+            </p>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+      <template #footer>
+        <el-button @click="reportOpen = false">关闭</el-button>
       </template>
     </el-dialog>
 

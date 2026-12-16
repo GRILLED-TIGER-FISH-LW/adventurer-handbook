@@ -125,14 +125,21 @@
 - 两个编辑器导入数据文件：先校验文件头（`window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {`），再 `ElMessageBox.confirm` 确认，再 `parseDataJs()`；取消或校验失败不动当前数据。
 - `GiftSetEditor` 的 `parseDataJs` 后做 `normalizeData()`（地区补全 / 排序 / 旧占位修正）。
 - 编辑器删除 / 重排 / 移动 id：保持 id 唯一；重排按当前列表顺序 1…N；移动时冲突项交换 id。
+- **赠礼套装从源匹配（nanoka）**：
+  - 源：`https://static.nanoka.cc/manifest.json` 取 `gi.latest`，再取 `gi/{version}/suite.json` 与 `character.json`；请求都带 `?t=Date.now()`；CORS 为 `*`。
+  - 只取 `suite.json` 里 `type` 为 `IG`（室内）/ `OG`（室外）的 88 条；`favorite` 是角色 ID 数组，用 `character.json` 的 `zh` 映射成中文名并按图片字典 order 排序。
+  - 匹配：先按 `key === icon`，再按中文名；源里有本地没有 → 新增；本地有源里没有 → 保留并记日志；同名 / 同 key 差异（名称 / key / 室内外 / 偏好角色）进冲突弹窗，勾选才用源里的值。
+  - ID：每次匹配后按 nanoka 的 `id` 升序重排为 1…N（本地多出来的保留项排最后）；`meta.source` 写成 `nanoka.cc {version}`。
+  - 地区：nanoka 不提供，沿用本地值；新套装按 key 用 `inferRegion()` 推断。
+  - 日志存在 `genshin_homeworld_gift_sets_editor_log_v1`（最多 10 条），记录新增 / 有差异（字段）/ 本地保留 / 待确认冲突数；界面用「日志」弹窗查看。
 
 ### 本地存储与数据格式
 
 - 旅闻完成记录键：`genshin_travelers_tales_completed_v2`；记录键使用 `JSON.stringify([character, version, title])`，**不要再用 `·` 拼接**（角色名 / 标题可能带 `·`）。旧记录载入 / 导入时通过 `legacyKey(e)`（`角色·版本·标题`）与两段旧格式映射迁移；迁移后自动保存并清理无效键。
-- 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
+- 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；赠礼套装同步日志：`genshin_homeworld_gift_sets_editor_log_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
 - UID 输入只保留数字并截断 15 位。
 - `public/data/*.js` 是运行时脚本（`window.TRAVELERS_TALES` / `window.HOMEWORLD_GIFT_SETS`），不参与打包；编辑器导出文件名直接是 `tales.js` / `gift-set.js`。
-- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 拼图；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
+- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 是主图（yatta），`config.image.alt.prefix` + `key` + `config.image.alt.ext` 是备用图（nanoka）；图片 `@error` 先切备用源一次，两个都失败才隐藏；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
 - 存档导入是覆盖，不是合并；老格式旅闻存档（id / 两段 / 三段字符串 / 新 JSON 键）都要能读。
 
 ### 依赖与打包
@@ -205,6 +212,8 @@
 - 两张 `el-button` 相邻时 EP 有 12px margin，`app.css` 归零后间距只由 `gap` 决定；`ElMessageBox` 按钮要单独补 `display:flex; gap:12px`。
 - 路由单包（约 490 KB / gzip 167 KB）是国内网络下的故意取舍；成功打开一次后切页不联网。
 - 图片字典构建期内置（`virtual:guide-image-dict`），不要改回运行时远程脚本；兜底副本只含角色头像，构建日志会提示是否用了兜底。
+- 赠礼套装图片来源：主 yatta `furnitureSuite/<key>.png`，备 nanoka `assets/gi/<key>.webp`；nanoka 的 `suite.json` 自带 88 条（含至冬 9 条），yatta API 列表可能落后，但图片已上传。
+- 从源匹配的差异先用冲突弹窗确认（和图片字典一样），不要静默覆盖用户改过的名称 / 角色。
 - 站点图标用 `./icons/…` 相对路径；子路径部署下绝对 `/favicon.ico` 必然 404。
 - 字体样式组件 / 对话框等 EP 浮层要用 `teleported` 默认行为，别把浮层塞进 overflow 容器。
 - 列表 / 表单在手机上用分栏切换，清空选中要同时切回列表。
