@@ -12,13 +12,13 @@ import {
   Sort,
   Upload,
 } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { charAvatarUrl, loadImageDict } from '../composables/useData.js'
 
 const DRAFT_KEY = 'genshin_homeworld_gift_sets_editor_draft_v1'
 const DATA_URL = 'data/gift-set.js'
 const FILE_NAME = DATA_URL.split('/').pop()
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.HOMEWORLD_GIFT_SETS\s*=\s*\{/
 
 /* 批量输入分隔符：空格 / 全角逗号 / 半角逗号 / 顿号 / 分号 */
 const CHAR_SPLIT_RE = /[\s，,、;；]+/
@@ -477,10 +477,26 @@ async function doReload() {
 function onImportFile(ev) {
   const file = ev.target.files?.[0]
   if (!file) return
+  const input = ev.target
   const reader = new FileReader()
-  reader.onload = () => {
+  reader.onload = async () => {
+    input.value = ''
+    const src = String(reader.result || '').replace(/^\uFEFF/, '')
+    if (!DATA_HEADER.test(src)) {
+      ElMessage.error('不是有效的赠礼套装数据文件（文件头应为 window.HOMEWORLD_GIFT_SETS = { ... }）')
+      return
+    }
     try {
-      applyData(parseDataJs(reader.result))
+      await ElMessageBox.confirm(
+        `确定用「${file.name}」覆盖当前赠礼套装数据吗？未导出的修改会丢失。`,
+        '确认导入',
+        { confirmButtonText: '确认导入', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+    try {
+      applyData(parseDataJs(src))
       selectedId.value = null
       isNew.value = false
       mobilePane.value = 'list'
@@ -490,7 +506,6 @@ function onImportFile(ev) {
     } catch (err) {
       ElMessage.error('导入失败：' + err.message)
     }
-    ev.target.value = ''
   }
   reader.readAsText(file)
 }
@@ -716,7 +731,11 @@ function fetchCharSuggestions(queryString, cb) {
 
 /* ---------- 图片兜底 ---------- */
 function onImgError(e) {
-  e.target.remove()
+  e.target.style.display = 'none'
+}
+
+function onImgLoad(e) {
+  e.target.style.display = ''
 }
 
 function onBeforeUnload(e) {
@@ -728,7 +747,7 @@ function onBeforeUnload(e) {
 /* ---------- 启动 ---------- */
 onMounted(async () => {
   try {
-    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+    const dict = loadImageDict()
 
     if (dict?.characters) {
       const cfg = dict.config?.characters
@@ -891,6 +910,7 @@ onBeforeUnmount(() => {
                 loading="lazy"
                 class="size-full object-contain"
                 @error="onImgError"
+                @load="onImgLoad"
               />
             </span>
             <span class="grid min-w-0 flex-1 gap-1">
@@ -959,6 +979,7 @@ onBeforeUnmount(() => {
                   alt=""
                   class="size-full object-contain"
                   @error="onImgError"
+                  @load="onImgLoad"
                 />
                 <span v-else class="text-[10px] text-faint">未设置图</span>
               </span>
@@ -1084,6 +1105,7 @@ onBeforeUnmount(() => {
                       loading="lazy"
                       class="absolute inset-0 size-full object-cover"
                       @error="onImgError"
+                      @load="onImgLoad"
                     />
                   </span>
                   <span class="w-full break-all text-center text-[10px] leading-tight text-muted">

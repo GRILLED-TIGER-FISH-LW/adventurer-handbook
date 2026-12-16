@@ -2,8 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
-import { charAvatarMap, loadGlobalScript, loadTalesData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
+import { charAvatarMap, loadImageDict, loadTalesData } from '../composables/useData.js'
 
 const STORAGE_KEY = 'genshin_travelers_tales_completed_v2'
 const LEGACY_KEY = 'genshin_travelers_tales_completed_v1'
@@ -29,8 +28,34 @@ const visibility = ref('all')
 const uid = ref('')
 const done = reactive(new Set())
 
-const entryKey = (e) => `${e.character || ''}·${e.version || ''}·${e.title || ''}`
+/* 记录键用 JSON 数组存三个字段：角色名 / 标题里带「·」（如 旅行者·冰）时，
+   旧的「角色·版本·标题」拼接会拆错段。旧记录在载入 / 导入时按条目映射迁移。 */
+const entryKey = (e) => JSON.stringify([e.character || '', e.version || '', e.title || ''])
+const legacyKey = (e) => `${e.character || ''}·${e.version || ''}·${e.title || ''}`
 const cleanText = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim()
+
+function parseStoredKey(s) {
+  if (typeof s !== 'string' || !s.startsWith('[')) return null
+  try {
+    const arr = JSON.parse(s)
+    return Array.isArray(arr) && arr.length === 3 && arr.every((x) => typeof x === 'string') ? s : null
+  } catch {
+    return null
+  }
+}
+
+function doneLookups(list) {
+  const legacyToKey = new Map()
+  const twoPart = new Map()
+  for (const e of list) {
+    const key = entryKey(e)
+    legacyToKey.set(legacyKey(e), key)
+    const k2 = `${e.character || ''}·${e.title || ''}`
+    if (!twoPart.has(k2)) twoPart.set(k2, [])
+    twoPart.get(k2).push(key)
+  }
+  return { legacyToKey, twoPart }
+}
 
 function buildAvatarCache(dict) {
   /* 头像 = config.prefix + 条目里的代号（item.key），不是字典的键 ——
@@ -55,9 +80,7 @@ function loadDone() {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return []
     const arr = JSON.parse(raw)
-    return Array.isArray(arr)
-      ? arr.filter((s) => typeof s === 'string' && s.split('·').length === 3)
-      : []
+    return Array.isArray(arr) ? arr.filter((s) => typeof s === 'string') : []
   } catch {
     return []
   }
@@ -173,21 +196,20 @@ function onImportFile(ev) {
       const list = Array.isArray(json) ? json : json.completed || []
 
       const idToKey = new Map()
-      const twoPart = new Map()
-      entries.forEach((e) => {
-        const k3 = entryKey(e)
-        idToKey.set(e.id, k3)
-        const k2 = `${e.character || ''}·${e.title || ''}`
-        if (!twoPart.has(k2)) twoPart.set(k2, [])
-        twoPart.get(k2).push(k3)
-      })
+      entries.forEach((e) => idToKey.set(e.id, entryKey(e)))
+      const { legacyToKey, twoPart } = doneLookups(entries)
 
       const next = new Set()
       list.forEach((item) => {
         if (typeof item === 'string') {
-          const parts = item.split('·')
-          if (parts.length === 3) next.add(item)
-          else if (parts.length === 2) twoPart.get(item)?.forEach((k) => next.add(k))
+          const parsed = parseStoredKey(item)
+          if (parsed) {
+            next.add(parsed)
+            return
+          }
+          const mapped = legacyToKey.get(item)
+          if (mapped) next.add(mapped)
+          else twoPart.get(item)?.forEach((k) => next.add(k))
         } else if (typeof item === 'number') {
           const k = idToKey.get(item)
           if (k) next.add(k)
@@ -268,7 +290,7 @@ function onUidInput(val) {
 onMounted(async () => {
   try {
     const data = await loadTalesData()
-    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+    const dict = loadImageDict()
 
     if (!data || !Array.isArray(data.entries)) throw new Error('data.js 内容无效')
 
@@ -292,10 +314,20 @@ onMounted(async () => {
 
     if (dict) buildAvatarCache(dict)
 
-    loadDone().forEach((k) => done.add(k))
+    const { legacyToKey } = doneLookups(entries)
+    let dirty = false
+    loadDone().forEach((s) => {
+      const parsed = parseStoredKey(s)
+      if (parsed) {
+        done.add(parsed)
+        return
+      }
+      const mapped = legacyToKey.get(s)
+      if (mapped) done.add(mapped)
+      dirty = true
+    })
 
     const valid = new Set(entries.map(entryKey))
-    let dirty = false
     ;[...done].forEach((k) => {
       if (!valid.has(k)) {
         done.delete(k)
@@ -431,7 +463,8 @@ onMounted(async () => {
               alt=""
               loading="lazy"
               class="absolute inset-0 size-full object-cover"
-              @error="(ev) => ev.target.remove()"
+              @error="(ev) => (ev.target.style.display = 'none')"
+              @load="(ev) => (ev.target.style.display = '')"
             />
           </div>
 

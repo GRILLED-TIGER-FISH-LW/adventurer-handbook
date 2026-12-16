@@ -1,248 +1,92 @@
-<div align="center">
-
 # 提瓦特冒险之证
 
-> 《原神》游逸旅闻与尘歌壶赠礼查询及进度记录工具 · 纯前端 · 本地记录 · 不收集数据
+《原神》游逸旅闻与尘歌壶赠礼套装查询、进度记录工具。纯前端，数据保存在本机浏览器，不登录、不上传。
 
-[![在线访问](https://img.shields.io/badge/在线访问-打开网站-cc785c?style=flat-square&logo=googlechrome&logoColor=white)](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/)
-[![最后更新](https://img.shields.io/github/last-commit/GRILLED-TIGER-FISH-LW/adventurer-handbook?style=flat-square&label=最后更新&color=cc785c&logo=github&logoColor=white)]()
-[![Tech Stack](https://img.shields.io/badge/Tech-Vue%203%20%7C%20Vite%20%7C%20Element%20Plus-f5f0e8?style=flat-square)]()
+## 在线地址
 
-[开始使用](#start) · [游逸旅闻](#tales) · [赠礼套装](#giftset) · [数据保存](#save) · [常见问题](#faq) · [项目结构](#structure)
+<https://grilled-tiger-fish-lw.github.io/adventurer-handbook/>
 
-</div>
+## 功能
 
----
+- **游逸旅闻**：按角色 / 版本 / 状态 / 类型筛选，点击记录完成进度，显示已完成计数。
+- **尘歌壶赠礼套装**：勾选已拥有角色，计算推荐套装，按套装记录送出进度，支持搜索与筛选。
+- **进度存档**：两个查询页均可导出 / 导入 JSON 存档，UID 只用于存档文件名。
+- **数据编辑器**：游逸旅闻与赠礼套装编辑器，自动保存草稿，导出 `tales.js` / `gift-set.js`，导入前校验文件头并二次确认。
+- **主题**：首次跟随系统，之后记住手动选择；路由单包，图片字典构建时内置。
 
-## 🧱 技术栈
+## 工具说明
 
-- **Vue 3 + Vite**：单页应用，hash 路由，无后端。
-- **Element Plus**：全站交互控件统一使用（按钮、输入、下拉、弹窗、分段、自动补全等），功能图标走 `@element-plus/icons-vue`。
-  **整站一个主包**：工具页不分包、按需引入的组件也一起打进主包，首次 JS + CSS 约 170 KB（gzip）；成功打开一次后，切菜单不再请求 GitHub Pages，国内不开 VPN 也不会点不动。
-- **Tailwind CSS 4**：只做布局与主题类（网格、间距、颜色），不写组件样式。
-- **设计令牌**：颜色 / 字号 / 间距 / 圆角 / 控件高度集中在 `src/styles/tokens.css`，深浅两套。
-- **内容标识图标**：`@solar-icons/vue`，在 `src/icons/solar.js` 注册。
+- **首页** `#/`：功能卡片入口与深浅色切换。
+- **游逸旅闻** `#/tales`：搜索角色名 / 旅闻名，按版本、完成状态、隐藏类型筛选，点卡片切换完成状态。
+- **赠礼套装** `#/gift-set`：先勾选拥有角色，再查看推荐套装与全部套装；展开卡片点角色格记录送出状态。
+- **游逸旅闻编辑器** `#/tales-editor`：内部页，新增 / 修改旅闻条目，导出覆盖 `public/data/tales.js`。
+- **赠礼套装编辑器** `#/gift-set-editor`：内部页，维护套装、地区、套装图 URL 与偏好角色，导出覆盖 `public/data/gift-set.js`。
 
-## 📑 页面导航
+## 技术栈
 
-| 功能 | 打开 |
-|---|---|
-| 首页 | [打开](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/) |
-| 游逸旅闻 · 查询旅闻与记录完成进度 | [打开](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/#/tales) |
-| 尘歌壶赠礼套装 · 查询套装与记录送出进度 | [打开](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/#/gift-set) |
-| 游逸旅闻编辑器 · 维护旅闻数据（内部用） | [打开](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/#/tales-editor) |
-| 尘歌壶赠礼套装编辑器 · 维护套装数据（内部用） | [打开](https://grilled-tiger-fish-lw.github.io/adventurer-handbook/#/gift-set-editor) |
+- Vue 3 + Vite + vue-router（hash 路由）
+- Element Plus（按需引入）与 `@element-plus/icons-vue`
+- Tailwind CSS 4
+- `@solar-icons/vue` 内容标识图标
+- 纯静态部署，无后端；进度存 `localStorage`
 
----
+## 项目结构
 
-<a id="start" name="start"></a>
-## 🚀 开始使用
+```text
+index.html                  入口：主题预置、加载守卫
+src/
+  main.js router.js App.vue
+  components/               导航 / 抽屉 / 图标
+  composables/              useTheme / useData
+  icons/                    Solar 图标注册
+  styles/                   tokens.css / base.css / app.css
+  views/                    Home / Tales / GiftSet / TalesEditor / GiftSetEditor
+  data/                     image-dict-fallback.js（构建拉取失败时的兜底副本）
+public/
+  data/                     tales.js / gift-set.js
+  icons/                    favicon 与站点图标
+vite.config.js              构建配置 + 图片字典构建期内置插件
+```
 
-打开站点后，首页有两张卡片：**游逸旅闻**、**尘歌壶赠礼套装**。点进去就是对应工具，左上角 ☰ 可以随时切换到另一个。
+## 本地开发
 
-**不需要登录，不需要填任何个人信息，打开就能用。**
+要求 Node.js 20+。
 
-| 你想要 | 怎么做 |
-|---|---|
-| 记录哪些旅闻做过了 | 进「游逸旅闻」，点卡片 |
-| 查某个角色有哪些旅闻 | 进「游逸旅闻」，搜索角色名 |
-| 记录角色送过哪些套装 | 进「尘歌壶赠礼套装」，先勾自己拥有的角色 |
-| 换手机、换浏览器 | 先导出存档，到新设备导入（见[数据保存](#save)） |
-| 夜间使用 | 点右上角图标切换深浅色 |
+```bash
+npm install
+npm run dev
+npm run build
+npm run preview
+```
 
-首次打开会自动跟随系统主题，之后按你的选择记住。
+构建时会从 `genshin-guide` 的 `main` 分支拉取最新 `public/shared/image-dict.js` 打进主包；拉取失败则使用 `src/data/image-dict-fallback.js` 兜底。
 
----
+## 部署
 
-<a id="tales" name="tales"></a>
-## 📖 游逸旅闻
+默认构建到 GitHub Pages 子路径 `/adventurer-handbook/`；换到根域名（EdgeOne / Cloudflare 等）时设置环境变量：
 
-### 界面
+```bash
+SITE_BASE=/ npm run build
+```
 
-顶部三行常驻，滚动只作用于下方的旅闻列表：
+## 数据与共享文件
 
-1. **搜索框 + 完成计数** —— 输入角色名或旅闻名即时筛选，右侧显示「已完成 X / 总数」
-2. **三个筛选下拉** —— 版本 / 状态 / 类型
-3. **UID + 导出导入** —— UID 选填，只用于存档文件名
+- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致。
+- `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
+- 角色头像来自 `genshin-guide` 的图片字典（规则与主仓库一致）。
+- 本地存储键：
+  - 旅闻：`genshin_travelers_tales_completed_v2`、`genshin_travelers_tales_uid_v1`
+  - 赠礼套装：`genshin_homeworld_gift_sets_owned_v1`、`..._completed_v1`、`..._uid_v1`
+  - 编辑器草稿：`genshin_travelers_tales_editor_draft_v1`、`genshin_homeworld_gift_sets_editor_draft_v1`
+  - 主题：`adventurer-handbook-theme`
 
-### 三种筛选怎么用
+## 文档
 
-| 筛选 | 选项 | 说明 |
-|---|---|---|
-| 版本 | 全部版本 + 各版本号 | 按实装版本筛 |
-| 状态 | 全部 / 已完成 / 未完成 | 按你的进度筛 |
-| 类型 | 全部 / 正常 / 隐藏 | 「隐藏」指游戏里不显示的隐藏成就 |
+- [AGENTS.md](AGENTS.md)：维护约定、架构说明、诊断与经验。
+- [CHANGELOG.md](CHANGELOG.md)：更新记录。
 
-三个筛选可以叠加，和搜索框同时生效。
+## 致谢
 
-### 标记完成
-
-点任意一张卡片即可切换完成状态，右上角进度实时更新，**自动保存，不需要手动提交**。
-
-- 已完成的卡片底色变暗、整体变淡、右侧出现勾选
-- **标题是红色**的表示该旅闻属于隐藏成就
-- 卡片下方金色文字是地点 / 触发条件 / 前置旅闻
-
-### 底部按钮
-
-「清空全部记录」固定在页面最底部，**不会和日常操作挨着**，防止误触。点击后会二次确认。
-
-> ⚠️ 清空前建议先「导出」备份，**清空不可撤销**。
-
----
-
-<a id="giftset" name="giftset"></a>
-## 🎁 尘歌壶赠礼套装
-
-页面自上而下三块，都可以点标题折叠。
-
-### 一、我的角色
-
-先在这里勾选**你已经拥有的角色**（点一下切换，选中的会高亮）。这是后面一切计算的基础。
-
-- 默认按实装顺序倒序，最新的角色在前
-- 支持搜索
-- 勾选后这一块会自动收起，点标题可再展开
-
-### 二、推荐套装
-
-根据你的角色和进度自动算出的「最值得先做」的套装，**最多 5 个**。
-
-排序规则：
-1. 你拥有但还没送完的角色越多，越靠前
-2. 同样多的，按「你拥有的角色占该套装总角色数的比例」高的在前
-3. 再相同则按套装编号
-
-点卡片就地展开，展开状态和下面的「全部套装」**互相同步** —— 在一处展开，另一处也会展开。
-
-### 三、全部套装
-
-单列手风琴列表，每张卡显示缩略图、名称、地区 · 室内外、以及进度。
-
-**四种进度状态**：
-
-| 显示 | 含义 |
-|---|---|
-| `3 / 5` | 你拥有的 5 个角色里已送完 3 个 |
-| 未拥有角色 | 这个套装需要的角色你一个都没有 |
-| 已完成 | 你拥有该套装全部角色，且全部送完 |
-| 已送完 | 你拥有的角色都送完了，但还有角色没拥有 |
-
-已完成 / 已送完的套装配深色描边并整体变淡。
-
-展开后点角色格切换完成状态。**点未拥有的角色会提示你先去上面勾选。**
-
-### 筛选与搜索
-
-支持按套装名 / 角色名搜索，以及地区、室内外、状态三个下拉筛选。
-
-筛选里的「未完成」只包含**有角色但没送完**的套装，不含「未拥有角色」的那些。
-
-### 底部按钮
-
-「重置全部数据」在页尾固定区，会清空拥有的角色和所有完成记录，需二次确认。
-
----
-
-<a id="save" name="save"></a>
-## 💾 数据保存
-
-### 数据存在哪
-
-**全部存在你这台设备的浏览器里**（`localStorage`），不会上传到任何服务器，也不会跨设备同步。
-
-| 内容 | 存储位置 |
-|---|---|
-| 游逸旅闻 · 完成记录 | 浏览器本地存储（`genshin_travelers_tales_completed_v2`） |
-| 游逸旅闻 · UID | 浏览器本地存储（`genshin_travelers_tales_uid_v1`） |
-| 赠礼套装 · 我拥有的角色 | 浏览器本地存储（`genshin_homeworld_gift_sets_owned_v1`） |
-| 赠礼套装 · 送出记录 | 浏览器本地存储（`genshin_homeworld_gift_sets_completed_v1`） |
-| 赠礼套装 · UID | 浏览器本地存储（`genshin_homeworld_gift_sets_uid_v1`） |
-| 两个编辑器的草稿 | 浏览器本地存储（`…_editor_draft_v1`） |
-| 深浅色选择 | 浏览器本地存储（`adventurer-handbook-theme`） |
-
-**用无痕模式、清浏览器数据、换设备，记录都会没。** 唯一的安全网是导出存档 —— 攒了进度就顺手导一份。
-
-### 导出与导入
-
-两个查询页的工具栏右侧都有**导出 / 导入**：
-
-| 动作 | 结果 |
-|---|---|
-| 导出 | 下载一个 JSON，文件名带 UID 和日期（如 `游逸旅闻存档记录-100000000-20261108.json`） |
-| 导入 | 选一个之前导出的 JSON |
-
-- 导出的是**你的进度**（做过的旅闻 / 勾选的角色 + 送出记录 + UID），不是游戏数据。
-- **导入是覆盖**：当前进度会被文件里的内容整体替换，不是合并 —— 同机想留旧进度就先导一份再导新的。
-- 游逸旅闻读得下**老格式**存档（早期版本导出的文件也能导入）；格式不对会明确报错，不会写坏进度。
-- 两个工具各管一份存档，互不相通。
-- 换手机：旧设备导出 → 新设备打开站点 → 导入。
-
-> ⚠️ 页尾的「清空全部记录」/「重置全部数据」**立即生效、不可撤销**（有二次确认），动手前先导出。
-
-### 游戏数据从哪来
-
-- **旅闻 / 套装数据**在仓库里：`public/data/tales.js`、`public/data/gift-set.js`，由两个编辑器维护（见[常见问题](#faq)）。
-- **角色头像 / 名片 / 立绘**来自主仓库 [genshin-guide](https://grilled-tiger-fish-lw.github.io/genshin-guide/) 的**图片字典**，运行时才去取；取不到只是没图，页面照常能用。
-
----
-
-<a id="faq" name="faq"></a>
-## ❓ 常见问题
-
-**记录会被上传吗？**
-不会。没有服务端，全部在你这台设备的浏览器里（见[数据保存](#save)）。
-
-**换手机 / 换浏览器，进度还在吗？**
-不在。先在旧设备**导出存档**，再到新设备**导入**。
-
-**清空浏览器数据、用无痕模式之后进度没了？**
-本地存储跟着清空，找不回来 —— 只能靠之前导出的 JSON 恢复。
-
-**改了数据（旅闻 / 套装），站点上没变？**
-两个编辑器改完点「导出」→ 导出得到的文件名**已经就是** `tales.js` / `gift-set.js`，直接覆盖 `public/data/` 下的同名文件 → 提交，等 Actions 部署完（一两分钟）再刷新。
-
-**编辑器上写着「尚未导出」是什么意思？**
-你的改动只在草稿里，还没导出成文件。草稿自动存在本机，关掉页面再回来还在；**导出成功才算落地**。
-
-**首页卡片 / 角色格子上没图？**
-图来自主仓库的图片字典。取不到时页面不会报错，只是图空着（名字、进度都正常）—— 多半是网络或主仓库正在部署，刷新一下；一直空就是那边的事。
-
-**「隐藏」是什么意思？**
-游戏里不显示的隐藏成就。旅闻卡片标题是红色，用「类型 → 隐藏」能单独挑出来。
-
-**为什么每次打开颜色不一样？**
-首次跟随系统主题，之后按你手动选的记住。
-
----
-
-<a id="structure" name="structure"></a>
-## 🗂️ 项目结构
-
-    adventurer-handbook/
-    ├── index.html                    入口（主题预置 + 加载守卫）
-    ├── src/
-    │   ├── components/               布局与导航（抽屉 / 导航），交互控件统一走 Element Plus
-    │   ├── composables/              主题 / 数据加载
-    │   ├── icons/                    内容标识图标（Solar 图标注册）
-    │   ├── styles/                   设计令牌 + 全局基线
-    │   └── views/                    页面（首页 / 旅闻 / 套装 / 两个编辑器）
-    ├── public/
-    │   └── data/                     游戏数据（tales.js / gift-set.js，运行时加载）
-    └── .github/workflows/            构建检查 + 部署 + 清单式改动工作流
-
-> 想改代码的话，先看 [AGENTS.md](./AGENTS.md)（协作流程、实现约定、诊断套路）和 [CHANGELOG](./CHANGELOG.md)（里程碑）。
-
----
-
-## 📌 备注与致谢
-
-- **中文名 / 头像查询**：[Project Amber](https://gi.yatta.moe)
-- **UI 图标**：[Fluent UI System Icons](https://yesicon.app/zh-Hans/fluent)
-- **图片字典 / 设计令牌**：与 [genshin-guide](https://grilled-tiger-fish-lw.github.io/genshin-guide/) 共用同一套
-
----
-
-<div align="center">
-  <p>个人自用，随意参考。</p>
-</div>
+- 中文名与图鉴数据：[Project Amber](https://gi.yatta.moe)、[lunaris](https://lunar.is)
+- UI 图标：[Fluent UI System Icons](https://yesicon.app/zh-Hans/fluent)
+- 图片字典 / 设计令牌：与 [genshin-guide](https://grilled-tiger-fish-lw.github.io/genshin-guide/) 共用

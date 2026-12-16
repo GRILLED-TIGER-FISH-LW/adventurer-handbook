@@ -2,8 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ArrowDown, ArrowUp, Delete, Download, Search, Upload } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
+import { charAvatarUrl, loadGiftSetData, loadImageDict } from '../composables/useData.js'
 
 const KEY_OWNED = 'genshin_homeworld_gift_sets_owned_v1'
 const KEY_COMPLETED = 'genshin_homeworld_gift_sets_completed_v1'
@@ -401,7 +400,7 @@ function doReset() {
 onMounted(async () => {
   try {
     const data = await loadGiftSetData()
-    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+    const dict = loadImageDict()
 
     imageConfig = data?.config?.image || null
     sets.value = Array.isArray(data?.sets) ? data.sets.slice() : []
@@ -526,7 +525,8 @@ onMounted(async () => {
                     alt=""
                     loading="lazy"
                     class="absolute inset-0 size-full object-cover"
-                    @error="(ev) => ev.target.remove()"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
                   />
                 </span>
                 <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
@@ -568,6 +568,8 @@ onMounted(async () => {
                     alt=""
                     loading="lazy"
                     class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
                   />
                   <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
                     推荐
@@ -610,7 +612,8 @@ onMounted(async () => {
                         alt=""
                         loading="lazy"
                         class="absolute inset-0 size-full object-cover"
-                        @error="(ev) => ev.target.remove()"
+                        @error="(ev) => (ev.target.style.display = 'none')"
+                        @load="(ev) => (ev.target.style.display = '')"
                       />
                     </span>
                     <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
@@ -705,6 +708,8 @@ onMounted(async () => {
                     alt=""
                     loading="lazy"
                     class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
                   />
                 </span>
 
@@ -754,7 +759,8 @@ onMounted(async () => {
                         alt=""
                         loading="lazy"
                         class="absolute inset-0 size-full object-cover"
-                        @error="(ev) => ev.target.remove()"
+                        @error="(ev) => (ev.target.style.display = 'none')"
+                        @load="(ev) => (ev.target.style.display = '')"
                       />
                     </span>
                     <span class="w-full break-all text-center text-[10px] leading-tight text-muted">

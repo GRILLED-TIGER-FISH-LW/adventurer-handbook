@@ -12,13 +12,13 @@ import {
   Sort,
   Upload,
 } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
-import { IMAGE_DICT_URL } from '../config.js'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { charAvatarUrl, loadImageDict } from '../composables/useData.js'
 
 const DRAFT_KEY = 'genshin_travelers_tales_editor_draft_v1'
 const DATA_URL = 'data/tales.js'
 const FILE_NAME = DATA_URL.split('/').pop()
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.TRAVELERS_TALES\s*=\s*\{/
 
 
 /* ---------- 状态 ---------- */
@@ -405,10 +405,26 @@ async function doReload() {
 function onImportFile(ev) {
   const file = ev.target.files?.[0]
   if (!file) return
+  const input = ev.target
   const reader = new FileReader()
-  reader.onload = () => {
+  reader.onload = async () => {
+    input.value = ''
+    const src = String(reader.result || '').replace(/^\uFEFF/, '')
+    if (!DATA_HEADER.test(src)) {
+      ElMessage.error('不是有效的旅闻数据文件（文件头应为 window.TRAVELERS_TALES = { ... }）')
+      return
+    }
     try {
-      applyData(parseDataJs(reader.result))
+      await ElMessageBox.confirm(
+        `确定用「${file.name}」覆盖当前旅闻数据吗？未导出的修改会丢失。`,
+        '确认导入',
+        { confirmButtonText: '确认导入', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+    try {
+      applyData(parseDataJs(src))
       selectedId.value = null
       isNew.value = false
       mobilePane.value = 'list'
@@ -418,7 +434,6 @@ function onImportFile(ev) {
     } catch (err) {
       ElMessage.error('导入失败：' + err.message)
     }
-    ev.target.value = ''
   }
   reader.readAsText(file)
 }
@@ -479,7 +494,7 @@ function onBeforeUnload(e) {
 /* ---------- 启动 ---------- */
 onMounted(async () => {
   try {
-    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+    const dict = loadImageDict()
 
     if (dict?.characters) {
       const cfg = dict.config?.characters
@@ -636,7 +651,8 @@ onBeforeUnmount(() => {
                 alt=""
                 loading="lazy"
                 class="absolute inset-0 size-full object-cover"
-                @error="(ev) => ev.target.remove()"
+                @error="(ev) => (ev.target.style.display = 'none')"
+                @load="(ev) => (ev.target.style.display = '')"
               />
             </span>
             <span class="grid min-w-0 flex-1 gap-1">
@@ -707,7 +723,8 @@ onBeforeUnmount(() => {
                   :src="avatarUrl(entry.character)"
                   alt=""
                   class="absolute inset-0 size-full object-cover"
-                  @error="(ev) => ev.target.remove()"
+                  @error="(ev) => (ev.target.style.display = 'none')"
+                  @load="(ev) => (ev.target.style.display = '')"
                 />
               </span>
               <span class="grid min-w-0 flex-1">
@@ -777,7 +794,8 @@ onBeforeUnmount(() => {
                     :src="avatarUrl(entry.character)"
                     alt=""
                     class="absolute inset-0 size-full object-cover"
-                    @error="(ev) => ev.target.remove()"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
                   />
                 </span>
                 <el-select
