@@ -1,6 +1,6 @@
 /* ============================================================
  * 尘歌壶赠礼套装 · 数据字典
- * 生成时间：2026-10-20
+ * 生成时间：2026-12-16
  * ------------------------------------------------------------
  * · key 不含扩展名
  *   图片 URL = config.image.prefix + key + config.image.ext
@@ -19,8 +19,8 @@ window.HOMEWORLD_GIFT_SETS = {
   },
 
   meta: {
-    total: 79,
-    updatedAt: '2026-10-20',
+    total: 88,
+    updatedAt: '2026-12-16',
     source: ''
   },
 
@@ -114,6 +114,15 @@ window.HOMEWORLD_GIFT_SETS = {
     { id: 76, key: 'UI_Home_Suite_Exterior_Ndkl_Build_Shuangyue', name: '月下的恬静祷歌', type: 'exterior', region: '挪德卡莱', preferredCharacters: ['菈乌玛', '哥伦比娅'] },
     { id: 77, key: 'UI_Home_Suite_Exterior_Ndkl_Build_Zhidengren', name: '漫漫长夜中的孤灯', type: 'exterior', region: '挪德卡莱', preferredCharacters: ['菲林斯', '叶洛亚'] },
     { id: 78, key: 'UI_Home_Suite_Exterior_Ndkl_Build_Workshop', name: '方兴未艾的工坊', type: 'exterior', region: '挪德卡莱', preferredCharacters: ['伊涅芙', '爱诺'] },
-    { id: 79, key: 'UI_Home_Suite_Exterior_Ndkl_Build_Yinyue', name: '新月的谧景', type: 'exterior', region: '挪德卡莱', preferredCharacters: ['哥伦比娅'] }
+    { id: 79, key: 'UI_Home_Suite_Exterior_Ndkl_Build_Yinyue', name: '新月的谧景', type: 'exterior', region: '挪德卡莱', preferredCharacters: ['哥伦比娅'] },
+    { id: 80, key: 'UI_Home_Suite_Interior_Zd_Room_Juyuan', name: '华幕将启的驻留', type: 'interior', region: '至冬', preferredCharacters: ['奥黛塔', '沃雅妮莎'] },
+    { id: 81, key: 'UI_Home_Suite_Interior_Zd_Room_Huali', name: '礼仪齐备的款待', type: 'interior', region: '至冬', preferredCharacters: ['奥黛塔', '薇斯纳'] },
+    { id: 82, key: 'UI_Home_Suite_Interior_Zd_Room_Huanggong', name: '凝驻的沉思', type: 'interior', region: '至冬', preferredCharacters: ['达妮卡', '安娜丝塔夏'] },
+    { id: 83, key: 'UI_Home_Suite_Interior_Zd_Room_Pusu', name: '炉火暖照的安居', type: 'interior', region: '至冬', preferredCharacters: ['阿罗夏', '瓦列里'] },
+    { id: 84, key: 'UI_Home_Suite_Exterior_Zd_Build_Zdbao', name: '结霜宏城的一隅', type: 'exterior', region: '至冬', preferredCharacters: ['薇斯纳', '达妮卡', '安娜丝塔夏'] },
+    { id: 85, key: 'UI_Home_Suite_Exterior_Zd_Field_Nature', name: '覆雪的小池', type: 'exterior', region: '至冬', preferredCharacters: ['沃雅妮莎'] },
+    { id: 86, key: 'UI_Home_Suite_Exterior_Zd_Build_Niangjiu', name: '旧忆酿成的佳饮', type: 'exterior', region: '至冬', preferredCharacters: ['米提亚'] },
+    { id: 87, key: 'UI_Home_Suite_Exterior_Zd_Build_Gongchang', name: '号令如铁的营垒', type: 'exterior', region: '至冬', preferredCharacters: ['瓦列里', '米提亚'] },
+    { id: 88, key: 'UI_Home_Suite_Exterior_Zd_Build_Ninglu', name: '灯火掩映的归处', type: 'exterior', region: '至冬', preferredCharacters: ['阿罗夏'] }
   ]
 };
