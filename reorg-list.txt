@@ -1,143 +1,817 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
 #
 # 仓库：adventurer-handbook
-# 清单名：fix-picker-cache   → 分支 reorg-fix-picker-cache
-# 基准：main @ 294899d
+# 清单名：gift-sync   → 分支 reorg-gift-sync
+# 基准：main @ 5baee76
 #
 # 本轮：
-#   · el-autocomplete 点选角色取 { value }，修 onCharSelect 报错
-#   · 数据脚本 / 构建拉字典加 ?t=时间戳，更新后刷新即可取最新
+#   · GiftSetEditor：从 nanoka 源匹配（名称 / key / 室内外 / 偏好角色），冲突弹窗 + 同步日志
+#   · 套装 ID 按 nanoka 顺序从 1 重排；config.image 加备用源 nanoka，yatta 失败自动切换
+#   · 数据补上青枰 / 萍末；文档同步
 
 == MOVES ==
 
 == EDITS ==
+### public/data/gift-set.js
+<<<<
+ * · key 不含扩展名
+ *   图片 URL = config.image.prefix + key + config.image.ext
+ * · type: "exterior"（室外）| "interior"（室内）
+>>>>
+<<<<
+ * · key 不含扩展名
+ *   主图 URL = config.image.prefix + key + config.image.ext（yatta）
+ *   备用图 URL = config.image.alt.prefix + key + config.image.alt.ext（nanoka）
+ * · type: "exterior"（室外）| "interior"（室内）
+>>>>
+
+### public/data/gift-set.js
+<<<<
+      prefix: 'https://gi.yatta.moe/assets/UI/furnitureSuite/',
+      ext: '.png'
+    }
+>>>>
+<<<<
+      prefix: 'https://gi.yatta.moe/assets/UI/furnitureSuite/',
+      ext: '.png',
+      alt: {
+        prefix: 'https://static.nanoka.cc/assets/gi/',
+        ext: '.webp'
+      }
+    }
+>>>>
+
+### public/data/gift-set.js
+<<<<
+    { id: 2, key: 'UI_Home_Suite_Interior_Mond_Room_Of_Whispers', name: '柔风低语间', type: 'interior', region: '蒙德', preferredCharacters: ['芭芭拉', '诺艾尔', '优菈'] },
+    { id: 3, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Clouds', name: '绯云文斋', type: 'interior', region: '璃月', preferredCharacters: ['行秋', '凝光', '钟离', '云堇', '白术', '蓝砚', '兹白'] },
+    { id: 4, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Dreams', name: '烟霞入梦阁', type: 'interior', region: '璃月', preferredCharacters: ['重云', '刻晴', '甘雨', '胡桃', '烟绯', '嘉明'] },
+    { id: 5, key: 'UI_Home_Suite_Interior_Common_Arcane_Laboratory', name: '秘术研究所', type: 'interior', region: '蒙德', preferredCharacters: ['丽莎', '砂糖', '可莉', '阿贝多', '布伦妮'] },
+>>>>
+<<<<
+    { id: 2, key: 'UI_Home_Suite_Interior_Mond_Room_Of_Whispers', name: '柔风低语间', type: 'interior', region: '蒙德', preferredCharacters: ['芭芭拉', '诺艾尔', '优菈'] },
+    { id: 3, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Clouds', name: '绯云文斋', type: 'interior', region: '璃月', preferredCharacters: ['行秋', '凝光', '钟离', '云堇', '白术', '蓝砚', '兹白', '青枰'] },
+    { id: 4, key: 'UI_Home_Suite_Interior_Liyue_Room_Of_Dreams', name: '烟霞入梦阁', type: 'interior', region: '璃月', preferredCharacters: ['重云', '刻晴', '甘雨', '胡桃', '烟绯', '嘉明', '萍末'] },
+    { id: 5, key: 'UI_Home_Suite_Interior_Common_Arcane_Laboratory', name: '秘术研究所', type: 'interior', region: '蒙德', preferredCharacters: ['丽莎', '砂糖', '可莉', '阿贝多', '布伦妮'] },
+>>>>
+
+### public/data/gift-set.js
+<<<<
+    { id: 11, key: 'UI_Home_Suite_Exterior_Liyue_Shopping_Street', name: '百里琳琅街', type: 'exterior', region: '璃月', preferredCharacters: ['行秋', '凝光', '刻晴', '钟离', '烟绯', '云堇', '申鹤', '蓝砚'] },
+    { id: 12, key: 'UI_Home_Suite_Exterior_Liyue_Qingce_Village', name: '轻策闲云居', type: 'exterior', region: '璃月', preferredCharacters: ['七七', '辛焱', '魈', '胡桃', '申鹤', '夜兰', '瑶瑶', '闲云', '兹白'] },
+    { id: 13, key: 'UI_Home_Suite_Exterior_Common_Domu_Camp', name: '狩猎与歌舞之营', type: 'exterior', region: '蒙德', preferredCharacters: ['安柏', '北斗', '砂糖', '可莉', '埃洛伊', '洛恩'] },
+>>>>
+<<<<
+    { id: 11, key: 'UI_Home_Suite_Exterior_Liyue_Shopping_Street', name: '百里琳琅街', type: 'exterior', region: '璃月', preferredCharacters: ['行秋', '凝光', '刻晴', '钟离', '烟绯', '云堇', '申鹤', '蓝砚'] },
+    { id: 12, key: 'UI_Home_Suite_Exterior_Liyue_Qingce_Village', name: '轻策闲云居', type: 'exterior', region: '璃月', preferredCharacters: ['七七', '辛焱', '魈', '胡桃', '申鹤', '夜兰', '瑶瑶', '闲云', '兹白', '青枰', '萍末'] },
+    { id: 13, key: 'UI_Home_Suite_Exterior_Common_Domu_Camp', name: '狩猎与歌舞之营', type: 'exterior', region: '蒙德', preferredCharacters: ['安柏', '北斗', '砂糖', '可莉', '埃洛伊', '洛恩'] },
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+  Array.isArray(list) ? list.filter((x) => typeof x === 'string' && !EXCLUDED.test(x)) : []
+
+const cardMap = computed(() => {
+  const ownedSet = new Set(owned.value)
+>>>>
+<<<<
+  Array.isArray(list) ? list.filter((x) => typeof x === 'string' && !EXCLUDED.test(x)) : []
+
+/* 套装图：主源（yatta）失败时切备用源（nanoka），两个都失败才隐藏。
+   只改 style / src，绝不 remove 节点 —— Vue 管理的 DOM 不能动。 */
+function onSetImgError(ev, alt) {
+  const img = ev.target
+  if (alt && img.dataset.altTried !== '1') {
+    img.dataset.altTried = '1'
+    img.src = alt
+    return
+  }
+  img.style.display = 'none'
+}
+
+function onSetImgLoad(ev) {
+  ev.target.style.display = ''
+  delete ev.target.dataset.altTried
+}
+
+const cardMap = computed(() => {
+  const ownedSet = new Set(owned.value)
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+      done: doneArr,
+      thumb: set.key && imageConfig ? imageConfig.prefix + set.key + imageConfig.ext : '',
+    })
+  }
+>>>>
+<<<<
+      done: doneArr,
+      thumb: set.key && imageConfig ? imageConfig.prefix + set.key + imageConfig.ext : '',
+      thumbAlt:
+        set.key && imageConfig?.alt
+          ? imageConfig.alt.prefix + set.key + imageConfig.alt.ext
+          : '',
+    })
+  }
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+                  <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
+>>>>
+<<<<
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="onSetImgError($event, cardMap.get(s.key)?.thumbAlt)"
+                    @load="onSetImgLoad"
+                  />
+                  <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+                </span>
+>>>>
+<<<<
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="onSetImgError($event, cardMap.get(s.key)?.thumbAlt)"
+                    @load="onSetImgLoad"
+                  />
+                </span>
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  Delete,
+  Download,
+>>>>
+<<<<
+  Delete,
+  Document,
+  Download,
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.HOMEWORLD_GIFT_SETS\s*=\s*\{/
+
+>>>>
+<<<<
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.HOMEWORLD_GIFT_SETS\s*=\s*\{/
+const LOG_KEY = 'genshin_homeworld_gift_sets_editor_log_v1'
+const MAX_LOG = 10
+const NANOKA_MANIFEST = 'https://static.nanoka.cc/manifest.json'
+const NANOKA_GI = 'https://static.nanoka.cc/gi'
+const FIELD_LABEL = { name: '名称', key: 'key', type: '室内 / 室外', chars: '偏好角色' }
+
+>>>>
+
 ### src/views/GiftSetEditor.vue
 <<<<
 
-function addChar(name, { requireDict = true } = {}) {
-  const trimmed = (name || '').trim()
-  if (!trimmed || !entry.value) return false
-  if (entry.value.preferredCharacters.includes(trimmed)) return false
+/* ---------- 常量 / 工具 ---------- */
 >>>>
 <<<<
 
-function addChar(name, { requireDict = true } = {}) {
-  /* el-autocomplete 的 select 事件给的是建议对象 { value }，不是字符串 */
-  const raw = typeof name === 'string' ? name : name?.value
-  const trimmed = String(raw ?? '').trim()
-  if (!trimmed || !entry.value) return false
-  if (entry.value.preferredCharacters.includes(trimmed)) return false
+/* 从源匹配 / 同步日志 / 冲突确认 */
+const syncing = ref(false)
+const conflicts = ref([])
+const useSource = ref([])
+const conflictOpen = ref(false)
+const reportOpen = ref(false)
+const log = ref([])
+const logOpened = ref([0])
+
+/* ---------- 常量 / 工具 ---------- */
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  ext: '.png',
+}
+>>>>
+<<<<
+  ext: '.png',
+  alt: {
+    prefix: 'https://static.nanoka.cc/assets/gi/',
+    ext: '.webp',
+  },
+}
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  return {
+    config: { image: { ...DEFAULT_IMAGE } },
+    meta: { total: 0, updatedAt: '', source: '' },
+>>>>
+<<<<
+  return {
+    config: {
+      image: {
+        prefix: DEFAULT_IMAGE.prefix,
+        ext: DEFAULT_IMAGE.ext,
+        alt: { ...DEFAULT_IMAGE.alt },
+      },
+    },
+    meta: { total: 0, updatedAt: '', source: '' },
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+    d.config.image.ext ||= base.config.image.ext
+  }
+>>>>
+<<<<
+    d.config.image.ext ||= base.config.image.ext
+    if (!d.config.image.alt) d.config.image.alt = { ...base.config.image.alt }
+    else {
+      d.config.image.alt.prefix ||= base.config.image.alt.prefix
+      d.config.image.alt.ext ||= base.config.image.alt.ext
+    }
+  }
 >>>>
 
 ### src/views/GiftSetEditor.vue
 <<<<
 
-/* 单条选中（来自建议列表，允许不在字典中） */
-function onCharSelect(name) {
-  addChar(name, { requireDict: false })
-  charQuery.value = ''
+/* ---------- 派生 ---------- */
+>>>>
+<<<<
+
+function setImageAltUrl(set) {
+  if (!set?.key || !data.value?.config?.image?.alt) return ''
+  const { prefix, ext } = data.value.config.image.alt
+  return prefix + set.key + ext
+}
+
+/* ---------- 派生 ---------- */
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  lines.push(' * · key 不含扩展名')
+  lines.push(' *   图片 URL = config.image.prefix + key + config.image.ext')
+  lines.push(' * · type: "exterior"（室外）| "interior"（室内）')
+>>>>
+<<<<
+  lines.push(' * · key 不含扩展名')
+  lines.push(' *   主图 URL = config.image.prefix + key + config.image.ext（yatta）')
+  lines.push(' *   备用图 URL = config.image.alt.prefix + key + config.image.alt.ext（nanoka）')
+  lines.push(' * · type: "exterior"（室外）| "interior"（室内）')
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  lines.push(`      prefix: '${escJs(d.config.image.prefix)}',`)
+  lines.push(`      ext: '${escJs(d.config.image.ext)}'`)
+  lines.push('    }')
+>>>>
+<<<<
+  lines.push(`      prefix: '${escJs(d.config.image.prefix)}',`)
+  lines.push(`      ext: '${escJs(d.config.image.ext)}',`)
+  lines.push('      alt: {')
+  lines.push(`        prefix: '${escJs(d.config.image.alt?.prefix || DEFAULT_IMAGE.alt.prefix)}',`)
+  lines.push(`        ext: '${escJs(d.config.image.alt?.ext || DEFAULT_IMAGE.alt.ext)}'`)
+  lines.push('      }')
+  lines.push('    }')
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+
+/* ---------- 图片兜底 ---------- */
+function onImgError(e) {
+  e.target.style.display = 'none'
 }
 >>>>
 <<<<
 
-/* 单条选中（来自建议列表，允许不在字典中） */
-function onCharSelect(item) {
-  const name = typeof item === 'string' ? item : item?.value
-  if (name) addChar(name, { requireDict: false })
-  charQuery.value = ''
+/* ---------- 从源匹配（nanoka） ---------- */
+async function fetchNanokaJson(url) {
+  const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return res.json()
+}
+
+async function fetchNanokaGiftSets() {
+  const manifest = await fetchNanokaJson(NANOKA_MANIFEST)
+  const version = manifest?.gi?.latest
+  if (!version) throw new Error('manifest 缺少 gi.latest')
+  const [suite, chars] = await Promise.all([
+    fetchNanokaJson(`${NANOKA_GI}/${version}/suite.json`),
+    fetchNanokaJson(`${NANOKA_GI}/${version}/character.json`),
+  ])
+  const list = Object.entries(suite || {})
+    .filter(([, v]) => v && (v.type === 'IG' || v.type === 'OG'))
+    .map(([id, v]) => ({
+      nanokaId: Number(id),
+      key: String(v.icon || ''),
+      name: String(v.zh || ''),
+      type: v.type === 'IG' ? 'interior' : 'exterior',
+      preferredCharacters: (Array.isArray(v.favorite) ? v.favorite : [])
+        .map((fid) => chars?.[String(fid)]?.zh || '')
+        .filter(Boolean),
+    }))
+    .filter((x) => x.key)
+    .sort((a, b) => a.nanokaId - b.nanokaId)
+  if (!list.length) throw new Error('源里没有赠礼套装')
+  return { version, list }
+}
+
+const sortChars = (list) =>
+  [...new Set((list || []).filter((x) => typeof x === 'string' && x))].sort(
+    (a, b) => (orderMap.get(a) ?? 9999) - (orderMap.get(b) ?? 9999),
+  )
+
+const sameChars = (a, b) => {
+  const x = sortChars(a)
+  const y = sortChars(b)
+  return x.length === y.length && x.every((n, i) => n === y[i])
+}
+
+function loadLog() {
+  try {
+    const raw = localStorage.getItem(LOG_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    log.value = Array.isArray(arr) ? arr.slice(0, MAX_LOG) : []
+  } catch {
+    log.value = []
+  }
+}
+
+function saveLog() {
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify(log.value))
+  } catch {}
+}
+
+function whenLog(ts) {
+  const d = new Date(ts)
+  const p2 = (n) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`
+}
+
+function logSummary(e) {
+  const bits = []
+  if (e.added?.length) bits.push(`+${e.added.length}`)
+  if (e.changed?.length) bits.push(`~${e.changed.length}`)
+  if (e.kept?.length) bits.push(`保留 ${e.kept.length}`)
+  return bits.length ? bits.join(' · ') : '无变化'
+}
+
+async function onSync() {
+  if (!data.value) {
+    ElMessage.error('数据未加载')
+    return
+  }
+  syncing.value = true
+  try {
+    const source = await fetchNanokaGiftSets()
+    const local = data.value.sets.slice()
+    const before = local.map((s) => JSON.parse(JSON.stringify(s)))
+    const byKey = new Map()
+    const byName = new Map()
+    local.forEach((s) => {
+      if (s.key && !byKey.has(s.key)) byKey.set(s.key, s)
+      if (s.name && !byName.has(s.name)) byName.set(s.name, s)
+    })
+
+    const used = new Set()
+    const nextConflicts = []
+    const rows = []
+    const added = []
+    const kept = []
+    const keepKey = entry.value?.key || ''
+    const keepName = entry.value?.name || ''
+
+    const pushConflict = (rowId, row, field, mine, theirs, applyValue) => {
+      nextConflicts.push({
+        rowId,
+        rowKey: row.key || '',
+        rowName: row.name || '',
+        field,
+        mine: String(mine ?? ''),
+        theirs: String(theirs ?? ''),
+        applyValue,
+      })
+    }
+
+    source.list.forEach((src, index) => {
+      const prev = byKey.get(src.key) || byName.get(src.name) || null
+      const srcChars = sortChars(src.preferredCharacters)
+      const makeNew = () => ({
+        id: index + 1,
+        key: src.key,
+        name: src.name,
+        type: src.type,
+        region: inferRegion(src.key) || '',
+        preferredCharacters: srcChars,
+      })
+
+      if (!prev || used.has(prev)) {
+        const row = makeNew()
+        rows.push(row)
+        added.push({ key: row.key, name: row.name })
+        if (row.region && !data.value.regions.includes(row.region)) data.value.regions.push(row.region)
+        return
+      }
+
+      used.add(prev)
+      const next = JSON.parse(JSON.stringify(prev))
+      next.id = index + 1
+      if (!next.region) {
+        next.region = inferRegion(src.key) || ''
+        if (next.region && !data.value.regions.includes(next.region)) data.value.regions.push(next.region)
+      }
+
+      if (!next.key) next.key = src.key
+      else if (src.key && next.key !== src.key) {
+        pushConflict(next.id, prev, 'key', next.key, src.key, src.key)
+      }
+
+      if (!next.name) next.name = src.name
+      else if (src.name && next.name !== src.name) {
+        pushConflict(next.id, prev, 'name', next.name, src.name, src.name)
+      }
+
+      if (!next.type) next.type = src.type
+      else if (src.type && next.type !== src.type) {
+        pushConflict(next.id, prev, 'type', typeLabel(next.type), typeLabel(src.type), src.type)
+      }
+
+      if (srcChars.length) {
+        const mineChars = sortChars(next.preferredCharacters)
+        if (!mineChars.length) next.preferredCharacters = srcChars
+        else if (!sameChars(mineChars, srcChars)) {
+          pushConflict(
+            next.id,
+            prev,
+            'chars',
+            mineChars.join('、'),
+            srcChars.join('、'),
+            srcChars,
+          )
+        }
+      }
+      rows.push(next)
+    })
+
+    let nextId = rows.length + 1
+    local
+      .filter((s) => !used.has(s))
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      .forEach((s) => {
+        const row = JSON.parse(JSON.stringify(s))
+        row.id = nextId++
+        rows.push(row)
+        kept.push({ key: row.key, name: row.name })
+      })
+
+    /* 日志：对比同步前后的实际变化 */
+    const beforeByKey = new Map()
+    const beforeByName = new Map()
+    before.forEach((s) => {
+      if (s.key && !beforeByKey.has(s.key)) beforeByKey.set(s.key, s)
+      if (s.name && !beforeByName.has(s.name)) beforeByName.set(s.name, s)
+    })
+    const changed = []
+    rows.forEach((row) => {
+      const prev = beforeByKey.get(row.key) || beforeByName.get(row.name)
+      if (!prev) return
+      const fields = []
+      if ((prev.name || '') !== (row.name || '')) fields.push(FIELD_LABEL.name)
+      if ((prev.key || '') !== (row.key || '')) fields.push(FIELD_LABEL.key)
+      if ((prev.type || '') !== (row.type || '')) fields.push(FIELD_LABEL.type)
+      if (!sameChars(prev.preferredCharacters || [], row.preferredCharacters || [])) {
+        fields.push(FIELD_LABEL.chars)
+      }
+      if (fields.length) changed.push({ key: row.key, name: row.name, fields })
+    })
+
+    data.value.sets = rows
+    data.value.meta = {
+      ...(data.value.meta || {}),
+      total: rows.length,
+      updatedAt: todayStr(),
+      source: `nanoka.cc ${source.version}`,
+    }
+
+    if (keepKey || keepName) {
+      const found =
+        rows.find((r) => keepKey && r.key === keepKey) ||
+        (keepName ? rows.find((r) => r.name === keepName) : null)
+      if (found) {
+        selectedId.value = found.id
+        idInput.value = String(found.id)
+      } else {
+        selectedId.value = null
+        isNew.value = false
+        mobilePane.value = 'list'
+      }
+    } else if (selectedId.value != null && !rows.some((r) => r.id === selectedId.value)) {
+      selectedId.value = null
+      isNew.value = false
+      mobilePane.value = 'list'
+    }
+
+    if (changed.length || added.length || kept.length || nextConflicts.length) markDirty()
+
+    const entryLog = {
+      at: Date.now(),
+      version: source.version,
+      total: rows.length,
+      added,
+      changed,
+      kept,
+      conflictCount: nextConflicts.length,
+    }
+    log.value = [entryLog, ...log.value].slice(0, MAX_LOG)
+    saveLog()
+
+    if (nextConflicts.length) {
+      conflicts.value = nextConflicts
+      useSource.value = nextConflicts.map(() => false)
+      conflictOpen.value = true
+    } else {
+      logOpened.value = [0]
+      reportOpen.value = true
+    }
+  } catch (err) {
+    ElMessage.error('同步失败：' + (err?.message || err))
+  } finally {
+    syncing.value = false
+  }
+}
+
+function confirmConflicts() {
+  const picked = conflicts.value.filter((_, i) => useSource.value[i])
+  conflictOpen.value = false
+  for (const c of picked) {
+    const row = data.value?.sets.find((s) => s.id === c.rowId)
+    if (!row) continue
+    if (c.field === 'name') row.name = c.applyValue
+    else if (c.field === 'key') row.key = c.applyValue
+    else if (c.field === 'type') row.type = c.applyValue
+    else if (c.field === 'chars') row.preferredCharacters = [...(c.applyValue || [])]
+  }
+  conflicts.value = []
+  if (picked.length) markDirty()
+}
+
+/* ---------- 图片兜底 ---------- */
+/* 套装图：yatta 失败后用 nanoka 再试一次，两个都失败才隐藏；只改 src / style，不动节点 */
+function onImgError(e, alt) {
+  const img = e.target
+  if (alt && img.dataset.altTried !== '1') {
+    img.dataset.altTried = '1'
+    img.src = alt
+    return
+  }
+  img.style.display = 'none'
 }
 >>>>
 
-### src/composables/useData.js
+### src/views/GiftSetEditor.vue
+<<<<
+  e.target.style.display = ''
+}
+>>>>
+<<<<
+  e.target.style.display = ''
+  delete e.target.dataset.altTried
+}
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  try {
+    const dict = loadImageDict()
+>>>>
+<<<<
+  try {
+    loadLog()
+    const dict = loadImageDict()
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+    <!-- 工具条 -->
+    <div class="flex items-center gap-2 border-b border-line bg-canvas p-2">
+      <span
+        v-if="dirty"
+        class="size-2 shrink-0 rounded-full bg-danger"
+        role="status"
+        aria-label="有未导出的修改"
+      ></span>
+      <el-text size="small" class="ah-text-muted">{{ data ? `${setCount} 条` : '数据未加载' }}</el-text>
+
+      <div class="min-w-0 flex-1"></div>
+
+      <el-button size="small" @click="reloadOpen = true">
+        <el-icon><Refresh /></el-icon>
+        <span>重载</span>
+      </el-button>
+      <el-button size="small" @click="fileInput?.click()">
+        <el-icon><Upload /></el-icon>
+        <span>导入</span>
+      </el-button>
+      <el-button size="small" @click="startExport">
+        <el-icon><Download /></el-icon>
+        <span>导出</span>
+      </el-button>
+      <input
+>>>>
+<<<<
+    <!-- 工具条 -->
+    <div class="grid grid-cols-1 gap-2 border-b border-line bg-canvas p-2">
+      <div class="flex items-center gap-2">
+        <span
+          v-if="dirty"
+          class="size-2 shrink-0 rounded-full bg-danger"
+          role="status"
+          aria-label="有未导出的修改"
+        ></span>
+        <el-text size="small" class="ah-text-muted">{{ data ? `${setCount} 条` : '数据未加载' }}</el-text>
+      </div>
+
+      <div class="grid grid-cols-6 gap-2">
+        <el-button type="primary" class="col-span-3" :loading="syncing" @click="onSync">
+          <el-icon><Refresh /></el-icon>
+          <span>从源匹配</span>
+        </el-button>
+        <el-button class="col-span-3" :disabled="syncing" @click="reportOpen = true">
+          <el-icon><Document /></el-icon>
+          <span>日志</span>
+        </el-button>
+        <el-button class="col-span-2" @click="reloadOpen = true">
+          <el-icon><Refresh /></el-icon>
+          <span>重载</span>
+        </el-button>
+        <el-button class="col-span-2" @click="fileInput?.click()">
+          <el-icon><Upload /></el-icon>
+          <span>导入</span>
+        </el-button>
+        <el-button class="col-span-2" @click="startExport">
+          <el-icon><Download /></el-icon>
+          <span>导出</span>
+        </el-button>
+      </div>
+      <input
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+                class="size-full object-contain"
+                @error="onImgError"
+                @load="onImgLoad"
+>>>>
+<<<<
+                class="size-full object-contain"
+                @error="onImgError($event, setImageAltUrl(s))"
+                @load="onImgLoad"
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+                  class="size-full object-contain"
+                  @error="onImgError"
+                  @load="onImgLoad"
+>>>>
+<<<<
+                  class="size-full object-contain"
+                  @error="onImgError($event, setImageAltUrl(entry))"
+                  @load="onImgLoad"
+>>>>
+
+### src/views/GiftSetEditor.vue
 <<<<
 
-  const url = /^https?:\/\//i.test(src) ? src : import.meta.env.BASE_URL + src
-
-  const task = new Promise((resolve, reject) => {
-    const el = document.createElement('script')
-    el.src = url
-    el.async = true
-    el.onload = () => {
+    <!-- 导出前检查 -->
 >>>>
 <<<<
 
-  const url = /^https?:\/\//i.test(src) ? src : import.meta.env.BASE_URL + src
-  /* 数据脚本带时间戳：gift-set.js / tales.js 更新后刷新页面即可取最新，
-     不用清浏览器缓存；已经带了 t= 的地址不重复追加 */
-  const bustUrl = /[?&]t=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
+    <!-- 冲突：用源里的值还是保留我的 -->
+    <el-dialog v-model="conflictOpen" title="有和源不一样的地方" width="92%" align-center>
+      <div class="grid grid-cols-1 gap-2">
+        <el-text size="small" class="ah-text-muted">
+          共 {{ conflicts.length }} 项。勾选 = 用源里的值，不勾 = 保留你的；ID 会按源里的顺序从 1 重新排列。
+        </el-text>
+        <div
+          v-for="(c, i) in conflicts"
+          :key="`${c.rowId}-${c.field}`"
+          class="flex min-w-0 items-start gap-2 rounded-ctl border border-line-2 p-2"
+        >
+          <el-checkbox v-model="useSource[i]" />
+          <span class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
+            <el-text size="small" class="text-ink">
+              {{ c.rowName || c.rowKey }} · {{ FIELD_LABEL[c.field] || c.field }}
+            </el-text>
+            <el-text size="small" truncated class="ah-text-muted">我的：{{ c.mine }}</el-text>
+            <el-text size="small" truncated class="ah-text-muted">源的：{{ c.theirs }}</el-text>
+          </span>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="conflictOpen = false">取消</el-button>
+        <el-button type="primary" @click="confirmConflicts">应用选择</el-button>
+      </template>
+    </el-dialog>
 
-  const task = new Promise((resolve, reject) => {
-    const el = document.createElement('script')
-    el.src = bustUrl
-    el.async = true
-    el.onload = () => {
->>>>
+    <!-- 同步日志 -->
+    <el-dialog v-model="reportOpen" title="同步日志" width="92%" align-center>
+      <el-empty
+        v-if="!log.length"
+        description="还没有记录。点上面的「从源匹配」，这里会记下每次的变化。"
+      />
+      <el-collapse v-else v-model="logOpened">
+        <el-collapse-item v-for="(e, i) in log" :key="e.at" :name="i">
+          <template #title>
+            <span class="flex min-w-0 items-baseline gap-2 text-xs">
+              <span class="shrink-0 text-muted">{{ whenLog(e.at) }}</span>
+              <span class="min-w-0 flex-1 truncate font-medium text-ink">{{ logSummary(e) }}</span>
+            </span>
+          </template>
 
-### src/composables/useData.js
-<<<<
-    el.onerror = () => {
-      cache.delete(src)
-      reject(new Error(`加载失败：${url}`))
-    }
-    document.head.appendChild(el)
->>>>
-<<<<
-    el.onerror = () => {
-      cache.delete(src)
-      reject(new Error(`加载失败：${bustUrl}`))
-    }
-    document.head.appendChild(el)
->>>>
+          <div class="grid gap-3">
+            <p class="text-xs text-muted">
+              nanoka {{ e.version }} · 共 {{ e.total }} 条
+              <span v-if="e.conflictCount"> · 待确认冲突 {{ e.conflictCount }} 项</span>
+            </p>
 
-### vite.config.js
-<<<<
+            <section v-if="e.added?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">新增 {{ e.added.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.added"
+                  :key="'a' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs"
+                >
+                  <span class="shrink-0 text-body">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate text-muted">{{ r.key }}</span>
+                </li>
+              </ul>
+            </section>
 
-const GUIDE_DICT_URLS = [
-  'https://cdn.jsdelivr.net/gh/GRILLED-TIGER-FISH-LW/genshin-guide@main/public/shared/image-dict.js',
-  'https://raw.githubusercontent.com/GRILLED-TIGER-FISH-LW/genshin-guide/main/public/shared/image-dict.js',
-]
-const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js', import.meta.url))
->>>>
-<<<<
+            <section v-if="e.changed?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">有差异 {{ e.changed.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.changed"
+                  :key="'c' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs"
+                >
+                  <span class="shrink-0 text-body">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate text-muted">{{ r.fields?.join('、') }}</span>
+                </li>
+              </ul>
+            </section>
 
-const GUIDE_DICT_URLS = [
-  'https://raw.githubusercontent.com/GRILLED-TIGER-FISH-LW/genshin-guide/main/public/shared/image-dict.js',
-  'https://cdn.jsdelivr.net/gh/GRILLED-TIGER-FISH-LW/genshin-guide@main/public/shared/image-dict.js',
-]
-const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js', import.meta.url))
->>>>
+            <section v-if="e.kept?.length" class="grid gap-1.5 border-t border-line pt-3 first:border-t-0 first:pt-0">
+              <p class="text-xs font-medium text-ink">本地保留 {{ e.kept.length }}</p>
+              <ul class="grid gap-1 pl-3">
+                <li
+                  v-for="r in e.kept"
+                  :key="'k' + r.key"
+                  class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted"
+                >
+                  <span class="shrink-0">{{ r.name || '(未命名)' }}</span>
+                  <span class="min-w-0 truncate">{{ r.key }}</span>
+                </li>
+              </ul>
+            </section>
 
-### vite.config.js
-<<<<
-      for (const url of GUIDE_DICT_URLS) {
-        try {
-          const t = await fetchText(url, 8000)
-          if (!/window\.IMAGE_DICT\s*=/.test(t)) throw new Error('内容缺少 window.IMAGE_DICT')
-          text = t
->>>>
-<<<<
-      for (const url of GUIDE_DICT_URLS) {
-        try {
-          const bust = `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
-          const t = await fetchText(bust, 8000)
-          if (!/window\.IMAGE_DICT\s*=/.test(t)) throw new Error('内容缺少 window.IMAGE_DICT')
-          text = t
+            <p
+              v-if="!e.added?.length && !e.changed?.length && !e.kept?.length"
+              class="text-xs text-muted"
+            >
+              这次没有任何变化。
+            </p>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+      <template #footer>
+        <el-button @click="reportOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 导出前检查 -->
 >>>>
 
 ### CHANGELOG.md
 <<<<
-## 2026 年 12 月
-
-### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；导入校验；旅闻记录键修复
-
-- **起因**：编辑套装时新图 404 触发 `@error` 直接 `remove()` 掉 Vue 管理的 `<img>`，随后重新渲染报 `insertBefore` 空指针并把整页替换成「页面启动失败」；页面运行时仍向 GitHub Pages 拉图片字典，国内网络下会缺头像；`Tales.vue` 用 `·` 拼接完成记录，角色名带 `·` 会拆错段；两个编辑器导入 JS 数据文件无确认、无文件头校验；README / AGENTS 格式旧、有流水账。
-- **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验 `window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {` 文件头并弹确认框；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
-- **结果**：图片 404 不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
-
-### 2026-12-13 · AGENTS 加规则；菜单改单包，不开 VPN 也能点
->>>>
-<<<<
-## 2026 年 12 月
 
 ### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；自动补全点选修复；数据脚本加时间戳
 
@@ -145,69 +819,98 @@ const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js',
 - **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`GiftSetEditor` 的 `onCharSelect` / `addChar` 兼容建议对象 `{ value }`；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时带时间戳从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`useData.js` 的 `loadGlobalScript()` 给 `data/tales.js` / `gift-set.js` 统一追加 `?t=Date.now()`；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验文件头并弹确认框；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
 - **结果**：图片 404 与点选角色都不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages，更新数据 / 字典后刷新即可取最新；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
 
-### 2026-12-13 · AGENTS 加规则；菜单改单包，不开 VPN 也能点
+>>>>
+<<<<
+
+### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；自动补全点选修复；赠礼套装从源匹配；数据脚本加时间戳
+
+- **起因**：编辑套装时新图 404 触发 `@error` 直接 `remove()` 掉 Vue 管理的 `<img>`，随后重新渲染报 `insertBefore` 空指针并把整页替换成「页面启动失败」；`el-autocomplete` 点选角色时 `@select` 传来的是 `{ value }` 对象，被当字符串调 `trim()` 再次触发同样的崩溃；页面运行时仍向 GitHub Pages 拉图片字典，国内网络下会缺头像；更新 `gift-set.js` / 字典后刷新仍读旧缓存；赠礼套装只能手填，nanoka 已有完整 88 条（含至冬 9 条）和偏好角色，但只能手工对；`Tales.vue` 用 `·` 拼接完成记录，角色名带 `·` 会拆错段；两个编辑器导入 JS 数据文件无确认、无文件头校验；README / AGENTS 格式旧、有流水账。
+- **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`GiftSetEditor` 的 `onCharSelect` / `addChar` 兼容建议对象 `{ value }`；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时带时间戳从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`useData.js` 的 `loadGlobalScript()` 给 `data/tales.js` / `gift-set.js` 统一追加 `?t=Date.now()`；`GiftSetEditor` 增加「从源匹配」（nanoka `manifest` → `suite.json` + `character.json`，按 key 匹配、冲突勾选、日志记录），套装 ID 按 nanoka 顺序从 1 重排，`config.image` 增加备用源 nanoka，yatta 失败自动切 nanoka；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验文件头并弹确认框；`gift-set.js` 补上青枰 / 萍末；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
+- **结果**：图片 404 与点选角色都不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages，更新数据 / 字典后刷新即可取最新；赠礼套装可一键从 nanoka 同步名称 / key / 室内外 / 偏好角色并保留同步日志，图片优先 yatta、失败走 nanoka；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
+
 >>>>
 
 ### README.md
 <<<<
-## 数据与共享文件
-
-- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致。
-- `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
-- 角色头像来自 `genshin-guide` 的图片字典（规则与主仓库一致）。
+- **进度存档**：两个查询页均可导出 / 导入 JSON 存档，UID 只用于存档文件名。
+- **数据编辑器**：游逸旅闻与赠礼套装编辑器，自动保存草稿，导出 `tales.js` / `gift-set.js`，导入前校验文件头并二次确认。
+- **主题**：首次跟随系统，之后记住手动选择；路由单包，图片字典构建时内置。
 >>>>
 <<<<
-## 数据与共享文件
+- **进度存档**：两个查询页均可导出 / 导入 JSON 存档，UID 只用于存档文件名。
+- **数据编辑器**：游逸旅闻与赠礼套装编辑器，自动保存草稿，导出 `tales.js` / `gift-set.js`，导入前校验文件头并二次确认；赠礼套装编辑器支持从 nanoka 源匹配名称、key、室内外与偏好角色。
+- **主题**：首次跟随系统，之后记住手动选择；路由单包，图片字典构建时内置。
+>>>>
 
+### README.md
+<<<<
+- **游逸旅闻编辑器** `#/tales-editor`：内部页，新增 / 修改旅闻条目，导出覆盖 `public/data/tales.js`。
+- **赠礼套装编辑器** `#/gift-set-editor`：内部页，维护套装、地区、套装图 URL 与偏好角色，导出覆盖 `public/data/gift-set.js`。
+
+>>>>
+<<<<
+- **游逸旅闻编辑器** `#/tales-editor`：内部页，新增 / 修改旅闻条目，导出覆盖 `public/data/tales.js`。
+- **赠礼套装编辑器** `#/gift-set-editor`：内部页，维护套装、地区、套装图 URL 与偏好角色，支持「从源匹配」拉取 nanoka 最新 88 条赠礼套装并查看同步日志，导出覆盖 `public/data/gift-set.js`。
+
+>>>>
+
+### README.md
+<<<<
 - `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致；加载 URL 统一带 `?t=时间戳`，更新后刷新即可生效，无需清缓存。
 - `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
-- 角色头像来自 `genshin-guide` 的图片字典（规则与主仓库一致）。
+>>>>
+<<<<
+- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致；加载 URL 统一带 `?t=时间戳`，更新后刷新即可生效，无需清缓存。
+- 赠礼套装图片：主源 yatta（`config.image.prefix` + key + `.png`），备用源 nanoka（`config.image.alt.prefix` + key + `.webp`），主源加载失败自动切备用源。
+- 赠礼套装源匹配数据：nanoka 静态 JSON（`manifest.json` → `gi.latest` → `suite.json` / `character.json`），只取 `IG` / `OG` 的 88 条赠礼套装。
+- `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
 >>>>
 
 ### AGENTS.md
 <<<<
-- **图片失败处理**：首字常驻，图片绝对定位盖在上面；`@error` 只把图片 `display = 'none'`，`@load` 恢复 `display = ''`；**不要 `target.remove()`**（会删掉 Vue 管理的节点，后续重渲染报 `insertBefore` 空指针）。套装缩略图同样隐藏节点，不删除。
-- **导出 / 序列化只读**：用副本，不改动编辑中的对象。
-- 表单输入输入即生效，不要「必须选中某项才落值」。
-- 编辑器首次打开：`init()` 无草稿自动 `loadDict` / `fetchOnline()`；导出前做校验（缺字段 / 重复 id 弹警告列表）；草稿自动存 localStorage（400ms 防抖），导出成功后清草稿。
->>>>
-<<<<
-- **图片失败处理**：首字常驻，图片绝对定位盖在上面；`@error` 只把图片 `display = 'none'`，`@load` 恢复 `display = ''`；**不要 `target.remove()`**（会删掉 Vue 管理的节点，后续重渲染报 `insertBefore` 空指针）。套装缩略图同样隐藏节点，不删除。
-- **导出 / 序列化只读**：用副本，不改动编辑中的对象。
-- **`el-autocomplete` 的 `@select` 给的是建议对象 `{ value }`**，不是字符串；处理函数要取 `.value`（`addChar` 同时兼容字符串与对象），否则事件里抛错会被 `showFatal()` 清空 `#app`，接着报 `insertBefore`。
-- 表单输入输入即生效，不要「必须选中某项才落值」。
-- 编辑器首次打开：`init()` 无草稿自动 `loadDict` / `fetchOnline()`；导出前做校验（缺字段 / 重复 id 弹警告列表）；草稿自动存 localStorage（400ms 防抖），导出成功后清草稿。
->>>>
-
-### AGENTS.md
-<<<<
-- 构建期只额外依赖 `virtual:guide-image-dict`（见上）；本地兜底副本 `src/data/image-dict-fallback.js` 只保留角色头像与 order，**不要删**，构建失败时靠它。
-- 去掉 `src/config.js` 的远程字典 URL 后，不要再把运行时远程 URL 加回来。
-- 部署目标：GitHub Actions → Pages；`base` 默认 `/adventurer-handbook/`，`SITE_BASE=/` 可切根域名。
+- 编辑器删除 / 重排 / 移动 id：保持 id 唯一；重排按当前列表顺序 1…N；移动时冲突项交换 id。
 
 >>>>
 <<<<
-- 构建期只额外依赖 `virtual:guide-image-dict`（见上）；本地兜底副本 `src/data/image-dict-fallback.js` 只保留角色头像与 order，**不要删**，构建失败时靠它。
-- 去掉 `src/config.js` 的远程字典 URL 后，不要再把运行时远程 URL 加回来。
-- `loadGlobalScript()` 自动给数据脚本 URL 追加 `?t=Date.now()`（已有 `t=` 不重复）；`tales.js` / `gift-set.js` 必须走它加载，保证打开即是新数据；构建插件拉 guide 字典同样带时间戳，raw 优先、jsDelivr 兜底。
-- 部署目标：GitHub Actions → Pages；`base` 默认 `/adventurer-handbook/`，`SITE_BASE=/` 可切根域名。
+- 编辑器删除 / 重排 / 移动 id：保持 id 唯一；重排按当前列表顺序 1…N；移动时冲突项交换 id。
+- **赠礼套装从源匹配（nanoka）**：
+  - 源：`https://static.nanoka.cc/manifest.json` 取 `gi.latest`，再取 `gi/{version}/suite.json` 与 `character.json`；请求都带 `?t=Date.now()`；CORS 为 `*`。
+  - 只取 `suite.json` 里 `type` 为 `IG`（室内）/ `OG`（室外）的 88 条；`favorite` 是角色 ID 数组，用 `character.json` 的 `zh` 映射成中文名并按图片字典 order 排序。
+  - 匹配：先按 `key === icon`，再按中文名；源里有本地没有 → 新增；本地有源里没有 → 保留并记日志；同名 / 同 key 差异（名称 / key / 室内外 / 偏好角色）进冲突弹窗，勾选才用源里的值。
+  - ID：每次匹配后按 nanoka 的 `id` 升序重排为 1…N（本地多出来的保留项排最后）；`meta.source` 写成 `nanoka.cc {version}`。
+  - 地区：nanoka 不提供，沿用本地值；新套装按 key 用 `inferRegion()` 推断。
+  - 日志存在 `genshin_homeworld_gift_sets_editor_log_v1`（最多 10 条），记录新增 / 有差异（字段）/ 本地保留 / 待确认冲突数；界面用「日志」弹窗查看。
 
 >>>>
 
 ### AGENTS.md
 <<<<
-- 首字兜底常驻，图片绝对定位盖在上面，失败自然露出首字。
-- 记录键不要用可见分隔符拼字符串（角色名带 `·`）；用 JSON 数组并迁移旧数据。
-- 本地存储键名、存档字段、编辑器草稿键都不能改名；改格式必须兼容旧数据。
-- 编辑器导入 JS 数据：校验文件头 + 二次确认；`new Function` 只执行通过校验的文本。
+- 旅闻完成记录键：`genshin_travelers_tales_completed_v2`；记录键使用 `JSON.stringify([character, version, title])`，**不要再用 `·` 拼接**（角色名 / 标题可能带 `·`）。旧记录载入 / 导入时通过 `legacyKey(e)`（`角色·版本·标题`）与两段旧格式映射迁移；迁移后自动保存并清理无效键。
+- 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
+- UID 输入只保留数字并截断 15 位。
+- `public/data/*.js` 是运行时脚本（`window.TRAVELERS_TALES` / `window.HOMEWORLD_GIFT_SETS`），不参与打包；编辑器导出文件名直接是 `tales.js` / `gift-set.js`。
+- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 拼图；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
+- 存档导入是覆盖，不是合并；老格式旅闻存档（id / 两段 / 三段字符串 / 新 JSON 键）都要能读。
 >>>>
 <<<<
-- 首字兜底常驻，图片绝对定位盖在上面，失败自然露出首字。
-- 记录键不要用可见分隔符拼字符串（角色名带 `·`）；用 JSON 数组并迁移旧数据。
-- `el-autocomplete` 点选崩溃先看 `@select` 参数是对象不是字符串；`showFatal()` 清空 `#app` 后的第二个 `insertBefore` 只是余波。
-- 数据 / 字典更新后仍是旧版：`loadGlobalScript()` 和构建拉字典都要带 `?t=Date.now()`；字体等大文件除外。
-- 本地存储键名、存档字段、编辑器草稿键都不能改名；改格式必须兼容旧数据。
-- 编辑器导入 JS 数据：校验文件头 + 二次确认；`new Function` 只执行通过校验的文本。
+- 旅闻完成记录键：`genshin_travelers_tales_completed_v2`；记录键使用 `JSON.stringify([character, version, title])`，**不要再用 `·` 拼接**（角色名 / 标题可能带 `·`）。旧记录载入 / 导入时通过 `legacyKey(e)`（`角色·版本·标题`）与两段旧格式映射迁移；迁移后自动保存并清理无效键。
+- 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；赠礼套装同步日志：`genshin_homeworld_gift_sets_editor_log_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
+- UID 输入只保留数字并截断 15 位。
+- `public/data/*.js` 是运行时脚本（`window.TRAVELERS_TALES` / `window.HOMEWORLD_GIFT_SETS`），不参与打包；编辑器导出文件名直接是 `tales.js` / `gift-set.js`。
+- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 是主图（yatta），`config.image.alt.prefix` + `key` + `config.image.alt.ext` 是备用图（nanoka）；图片 `@error` 先切备用源一次，两个都失败才隐藏；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
+- 存档导入是覆盖，不是合并；老格式旅闻存档（id / 两段 / 三段字符串 / 新 JSON 键）都要能读。
+>>>>
+
+### AGENTS.md
+<<<<
+- 图片字典构建期内置（`virtual:guide-image-dict`），不要改回运行时远程脚本；兜底副本只含角色头像，构建日志会提示是否用了兜底。
+- 站点图标用 `./icons/…` 相对路径；子路径部署下绝对 `/favicon.ico` 必然 404。
+>>>>
+<<<<
+- 图片字典构建期内置（`virtual:guide-image-dict`），不要改回运行时远程脚本；兜底副本只含角色头像，构建日志会提示是否用了兜底。
+- 赠礼套装图片来源：主 yatta `furnitureSuite/<key>.png`，备 nanoka `assets/gi/<key>.webp`；nanoka 的 `suite.json` 自带 88 条（含至冬 9 条），yatta API 列表可能落后，但图片已上传。
+- 从源匹配的差异先用冲突弹窗确认（和图片字典一样），不要静默覆盖用户改过的名称 / 角色。
+- 站点图标用 `./icons/…` 相对路径；子路径部署下绝对 `/favicon.ico` 必然 404。
 >>>>
 
 == NEWS ==
@@ -215,13 +918,16 @@ const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js',
 == DELETES ==
 
 == CHECKS ==
-grep -q "function onCharSelect(item)" src/views/GiftSetEditor.vue
-grep -q "item?.value" src/views/GiftSetEditor.vue
-grep -q "bustUrl" src/composables/useData.js
-grep -q "Date.now()" src/composables/useData.js
-grep -q "Date.now()" vite.config.js
-node --check vite.config.js
-node --check src/composables/useData.js
-grep -q "2026-12-16" CHANGELOG.md
-grep -q "时间戳" README.md
-grep -q "el-autocomplete" AGENTS.md
+node --check public/data/gift-set.js
+grep -q "static.nanoka.cc/assets/gi/" public/data/gift-set.js
+grep -q "'青枰'" public/data/gift-set.js
+grep -q "'萍末'" public/data/gift-set.js
+grep -q "NANOKA_MANIFEST" src/views/GiftSetEditor.vue
+grep -q "从源匹配" src/views/GiftSetEditor.vue
+grep -q "setImageAltUrl" src/views/GiftSetEditor.vue
+grep -q "thumbAlt" src/views/GiftSet.vue
+grep -q "genshin_homeworld_gift_sets_editor_log_v1" src/views/GiftSetEditor.vue
+grep -q "onCharSelect(item)" src/views/GiftSetEditor.vue
+grep -q "nanoka" README.md
+grep -q "赠礼套装从源匹配" AGENTS.md
+node -e "const fs=require('fs'),vm=require('vm');const c={window:{}};vm.createContext(c);vm.runInContext(fs.readFileSync('public/data/gift-set.js','utf8'),c);const d=c.window.HOMEWORLD_GIFT_SETS;if(d.sets.length!==88||!d.config.image.alt||!d.sets.find(s=>s.id===3).preferredCharacters.includes('青枰')||!d.sets.find(s=>s.id===4).preferredCharacters.includes('萍末')||!d.sets.find(s=>s.id===12).preferredCharacters.includes('青枰')||!d.sets.find(s=>s.id===12).preferredCharacters.includes('萍末'))process.exit(1)"
