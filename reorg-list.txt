@@ -1,101 +1,2046 @@
 # 清单文件：给 .github/workflows/reorg.yml 读的。五段，每段开头一行 == 段名 ==。
 #
 # 仓库：adventurer-handbook
-# 清单名：offline-menu   → 分支 reorg-offline-menu
-# 基准：main @ d371f82
+# 清单名：fix-offline-editor   → 分支 reorg-fix-offline-editor
+# 基准：main @ 6893e85
 #
-# 不开 VPN 时菜单点不动：四个工具页全部静态 import，不再按页拉 GitHub Pages 分块。
-# 主包约 490 KB（gzip 167 KB），成功打开一次后切菜单不再联网。
+# 本轮：
+#   · 图片失败不再 remove() Vue 节点（修 insertBefore 崩溃）
+#   · 图片字典构建期内置（virtual:guide-image-dict），删除 src/config.js
+#   · 旅闻完成记录键改 JSON 数组并迁移旧数据；两个编辑器导入确认 + 文件头校验
+#   · README / AGENTS / CHANGELOG 按统一规则重写
 
 == MOVES ==
+AGENTS.md -> AGENTS.md.reorg-old
+README.md -> README.md.reorg-old
+CHANGELOG.md -> CHANGELOG.md.reorg-old
 
 == EDITS ==
-### src/router.js
+### src/composables/useData.js
 <<<<
-import { createRouter, createWebHashHistory } from 'vue-router'
-import Home from './views/Home.vue'
+const cache = new Map()
+
+/**
 >>>>
 <<<<
-import { createRouter, createWebHashHistory } from 'vue-router'
-import Home from './views/Home.vue'
-/* 全部静态引入：不分包。GitHub Pages 在国内时好时坏，分包一被墙
-   就是「菜单点不动」—— 点一下才去拉那个分块，拉不到就什么都不发生。
-   打进主包后，只要页面成功打开过一次，之后切菜单都不用再联网。 */
-import Tales from './views/Tales.vue'
-import GiftSet from './views/GiftSet.vue'
-import TalesEditor from './views/TalesEditor.vue'
-import GiftSetEditor from './views/GiftSetEditor.vue'
+import dictRaw from 'virtual:guide-image-dict'
+
+const cache = new Map()
+let dictCache = null
+
+/**
 >>>>
-### src/router.js
+
+### src/composables/useData.js
 <<<<
-component: () => import('./views/Tales.vue'),
->>>>
-<<<<
-component: Tales,
->>>>
-### src/router.js
-<<<<
-component: () => import('./views/GiftSet.vue'),
+export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
+
+
+/* =========================================================================
 >>>>
 <<<<
-component: GiftSet,
+export const loadGiftSetData = () => loadGlobalScript('data/gift-set.js', 'HOMEWORLD_GIFT_SETS')
+
+/* 图片字典在构建时从 genshin-guide 抓一份打进主包（构建失败用 src/data/ 的兜底副本），
+   运行时不再请求 GitHub Pages。文本里是 window.IMAGE_DICT = {...}，执行一次拿对象。 */
+export function loadImageDict() {
+  if (dictCache) return dictCache
+  const prev = window.IMAGE_DICT
+  try {
+    window.IMAGE_DICT = undefined
+    new Function(dictRaw)()
+    if (!window.IMAGE_DICT) throw new Error('图片字典内置文本无效')
+    dictCache = window.IMAGE_DICT
+    return dictCache
+  } catch (e) {
+    console.warn('图片字典加载失败：' + (e?.message || e))
+    return null
+  } finally {
+    if (prev === undefined) delete window.IMAGE_DICT
+    else window.IMAGE_DICT = prev
+  }
+}
+
+
+/* =========================================================================
 >>>>
-### src/router.js
+
+### src/views/GiftSetEditor.vue
 <<<<
-component: () => import('./views/TalesEditor.vue'),
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
 >>>>
 <<<<
-component: TalesEditor,
+} from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { charAvatarUrl, loadImageDict } from '../composables/useData.js'
+
 >>>>
-### src/router.js
+
+### src/views/GiftSetEditor.vue
 <<<<
-component: () => import('./views/GiftSetEditor.vue'),
+const FILE_NAME = DATA_URL.split('/').pop()
+
 >>>>
 <<<<
-component: GiftSetEditor,
+const FILE_NAME = DATA_URL.split('/').pop()
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.HOMEWORLD_GIFT_SETS\s*=\s*\{/
+
 >>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    try {
+      applyData(parseDataJs(reader.result))
+      selectedId.value = null
+>>>>
+<<<<
+  if (!file) return
+  const input = ev.target
+  const reader = new FileReader()
+  reader.onload = async () => {
+    input.value = ''
+    const src = String(reader.result || '').replace(/^\uFEFF/, '')
+    if (!DATA_HEADER.test(src)) {
+      ElMessage.error('不是有效的赠礼套装数据文件（文件头应为 window.HOMEWORLD_GIFT_SETS = { ... }）')
+      return
+    }
+    try {
+      await ElMessageBox.confirm(
+        `确定用「${file.name}」覆盖当前赠礼套装数据吗？未导出的修改会丢失。`,
+        '确认导入',
+        { confirmButtonText: '确认导入', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+    try {
+      applyData(parseDataJs(src))
+      selectedId.value = null
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+    }
+    ev.target.value = ''
+  }
+>>>>
+<<<<
+    }
+  }
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+function onImgError(e) {
+  e.target.remove()
+}
+>>>>
+<<<<
+function onImgError(e) {
+  e.target.style.display = 'none'
+}
+
+function onImgLoad(e) {
+  e.target.style.display = ''
+}
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+  try {
+    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+
+>>>>
+<<<<
+  try {
+    const dict = loadImageDict()
+
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+                @error="onImgError"
+              />
+>>>>
+<<<<
+                @error="onImgError"
+                @load="onImgLoad"
+              />
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+                  @error="onImgError"
+                />
+>>>>
+<<<<
+                  @error="onImgError"
+                  @load="onImgLoad"
+                />
+>>>>
+
+### src/views/GiftSetEditor.vue
+<<<<
+                      @error="onImgError"
+                    />
+>>>>
+<<<<
+                      @error="onImgError"
+                      @load="onImgLoad"
+                    />
+>>>>
+
+### src/views/Tales.vue
+<<<<
+import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { charAvatarMap, loadGlobalScript, loadTalesData } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+import { Delete, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { charAvatarMap, loadImageDict, loadTalesData } from '../composables/useData.js'
+
+>>>>
+
+### src/views/Tales.vue
+<<<<
+
+const entryKey = (e) => `${e.character || ''}·${e.version || ''}·${e.title || ''}`
+const cleanText = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim()
+
+function buildAvatarCache(dict) {
+>>>>
+<<<<
+
+/* 记录键用 JSON 数组存三个字段：角色名 / 标题里带「·」（如 旅行者·冰）时，
+   旧的「角色·版本·标题」拼接会拆错段。旧记录在载入 / 导入时按条目映射迁移。 */
+const entryKey = (e) => JSON.stringify([e.character || '', e.version || '', e.title || ''])
+const legacyKey = (e) => `${e.character || ''}·${e.version || ''}·${e.title || ''}`
+const cleanText = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim()
+
+function parseStoredKey(s) {
+  if (typeof s !== 'string' || !s.startsWith('[')) return null
+  try {
+    const arr = JSON.parse(s)
+    return Array.isArray(arr) && arr.length === 3 && arr.every((x) => typeof x === 'string') ? s : null
+  } catch {
+    return null
+  }
+}
+
+function doneLookups(list) {
+  const legacyToKey = new Map()
+  const twoPart = new Map()
+  for (const e of list) {
+    const key = entryKey(e)
+    legacyToKey.set(legacyKey(e), key)
+    const k2 = `${e.character || ''}·${e.title || ''}`
+    if (!twoPart.has(k2)) twoPart.set(k2, [])
+    twoPart.get(k2).push(key)
+  }
+  return { legacyToKey, twoPart }
+}
+
+function buildAvatarCache(dict) {
+>>>>
+
+### src/views/Tales.vue
+<<<<
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr)
+      ? arr.filter((s) => typeof s === 'string' && s.split('·').length === 3)
+      : []
+  } catch {
+>>>>
+<<<<
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) ? arr.filter((s) => typeof s === 'string') : []
+  } catch {
+>>>>
+
+### src/views/Tales.vue
+<<<<
+      const idToKey = new Map()
+      const twoPart = new Map()
+      entries.forEach((e) => {
+        const k3 = entryKey(e)
+        idToKey.set(e.id, k3)
+        const k2 = `${e.character || ''}·${e.title || ''}`
+        if (!twoPart.has(k2)) twoPart.set(k2, [])
+        twoPart.get(k2).push(k3)
+      })
+
+>>>>
+<<<<
+      const idToKey = new Map()
+      entries.forEach((e) => idToKey.set(e.id, entryKey(e)))
+      const { legacyToKey, twoPart } = doneLookups(entries)
+
+>>>>
+
+### src/views/Tales.vue
+<<<<
+        if (typeof item === 'string') {
+          const parts = item.split('·')
+          if (parts.length === 3) next.add(item)
+          else if (parts.length === 2) twoPart.get(item)?.forEach((k) => next.add(k))
+        } else if (typeof item === 'number') {
+>>>>
+<<<<
+        if (typeof item === 'string') {
+          const parsed = parseStoredKey(item)
+          if (parsed) {
+            next.add(parsed)
+            return
+          }
+          const mapped = legacyToKey.get(item)
+          if (mapped) next.add(mapped)
+          else twoPart.get(item)?.forEach((k) => next.add(k))
+        } else if (typeof item === 'number') {
+>>>>
+
+### src/views/Tales.vue
+<<<<
+    const data = await loadTalesData()
+    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+
+>>>>
+<<<<
+    const data = await loadTalesData()
+    const dict = loadImageDict()
+
+>>>>
+
+### src/views/Tales.vue
+<<<<
+
+    loadDone().forEach((k) => done.add(k))
+
+    const valid = new Set(entries.map(entryKey))
+    let dirty = false
+    ;[...done].forEach((k) => {
+>>>>
+<<<<
+
+    const { legacyToKey } = doneLookups(entries)
+    let dirty = false
+    loadDone().forEach((s) => {
+      const parsed = parseStoredKey(s)
+      if (parsed) {
+        done.add(parsed)
+        return
+      }
+      const mapped = legacyToKey.get(s)
+      if (mapped) done.add(mapped)
+      dirty = true
+    })
+
+    const valid = new Set(entries.map(entryKey))
+    ;[...done].forEach((k) => {
+>>>>
+
+### src/views/Tales.vue
+<<<<
+              class="absolute inset-0 size-full object-cover"
+              @error="(ev) => ev.target.remove()"
+            />
+>>>>
+<<<<
+              class="absolute inset-0 size-full object-cover"
+              @error="(ev) => (ev.target.style.display = 'none')"
+              @load="(ev) => (ev.target.style.display = '')"
+            />
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+} from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { charAvatarUrl, loadImageDict } from '../composables/useData.js'
+
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+const FILE_NAME = DATA_URL.split('/').pop()
+
+>>>>
+<<<<
+const FILE_NAME = DATA_URL.split('/').pop()
+const DATA_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*window\.TRAVELERS_TALES\s*=\s*\{/
+
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    try {
+      applyData(parseDataJs(reader.result))
+      selectedId.value = null
+>>>>
+<<<<
+  if (!file) return
+  const input = ev.target
+  const reader = new FileReader()
+  reader.onload = async () => {
+    input.value = ''
+    const src = String(reader.result || '').replace(/^\uFEFF/, '')
+    if (!DATA_HEADER.test(src)) {
+      ElMessage.error('不是有效的旅闻数据文件（文件头应为 window.TRAVELERS_TALES = { ... }）')
+      return
+    }
+    try {
+      await ElMessageBox.confirm(
+        `确定用「${file.name}」覆盖当前旅闻数据吗？未导出的修改会丢失。`,
+        '确认导入',
+        { confirmButtonText: '确认导入', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+    try {
+      applyData(parseDataJs(src))
+      selectedId.value = null
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+    }
+    ev.target.value = ''
+  }
+>>>>
+<<<<
+    }
+  }
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+  try {
+    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+
+>>>>
+<<<<
+  try {
+    const dict = loadImageDict()
+
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+                class="absolute inset-0 size-full object-cover"
+                @error="(ev) => ev.target.remove()"
+              />
+>>>>
+<<<<
+                class="absolute inset-0 size-full object-cover"
+                @error="(ev) => (ev.target.style.display = 'none')"
+                @load="(ev) => (ev.target.style.display = '')"
+              />
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+                  class="absolute inset-0 size-full object-cover"
+                  @error="(ev) => ev.target.remove()"
+                />
+>>>>
+<<<<
+                  class="absolute inset-0 size-full object-cover"
+                  @error="(ev) => (ev.target.style.display = 'none')"
+                  @load="(ev) => (ev.target.style.display = '')"
+                />
+>>>>
+
+### src/views/TalesEditor.vue
+<<<<
+                    class="absolute inset-0 size-full object-cover"
+                    @error="(ev) => ev.target.remove()"
+                  />
+>>>>
+<<<<
+                    class="absolute inset-0 size-full object-cover"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+>>>>
+
+### vite.config.js
+<<<<
+import { defineConfig } from 'vite'
+>>>>
+<<<<
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vite'
+>>>>
+
+### vite.config.js
+<<<<
+
+export default defineConfig({
+>>>>
+<<<<
+
+const GUIDE_DICT_URLS = [
+  'https://cdn.jsdelivr.net/gh/GRILLED-TIGER-FISH-LW/genshin-guide@main/public/shared/image-dict.js',
+  'https://raw.githubusercontent.com/GRILLED-TIGER-FISH-LW/genshin-guide/main/public/shared/image-dict.js',
+]
+const FALLBACK_DICT = fileURLToPath(new URL('./src/data/image-dict-fallback.js', import.meta.url))
+
+function fetchText(url, ms) {
+  const ac = new AbortController()
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ac.abort()
+      reject(new Error('超时'))
+    }, ms)
+  })
+  const req = fetch(url, { signal: ac.signal, cache: 'no-store' }).then(async (res) => {
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    return res.text()
+  })
+  return Promise.race([req, timeout]).finally(() => clearTimeout(timer))
+}
+
+/* 图片字典是跨仓库唯一真源（在 genshin-guide）。构建时拉最新一份打进主包，
+   拉不到就用 src/data/image-dict-fallback.js 的已提交副本 —— 页面运行时不再依赖网络。 */
+function guideImageDict() {
+  const id = 'virtual:guide-image-dict'
+  const resolved = '\0' + id
+  return {
+    name: 'gg-guide-image-dict',
+    resolveId(source) {
+      if (source === id) return resolved
+    },
+    async load(source) {
+      if (source !== resolved) return
+      let text = null
+      for (const url of GUIDE_DICT_URLS) {
+        try {
+          const t = await fetchText(url, 8000)
+          if (!/window\.IMAGE_DICT\s*=/.test(t)) throw new Error('内容缺少 window.IMAGE_DICT')
+          text = t
+          console.log('[gg-guide-image-dict] 已拉取 guide 图片字典：' + url)
+          break
+        } catch (err) {
+          console.warn('[gg-guide-image-dict] 拉取失败（' + url + '）：' + (err?.message || err))
+        }
+      }
+      if (!text) {
+        try {
+          text = readFileSync(FALLBACK_DICT, 'utf8')
+        } catch (err) {
+          throw new Error('图片字典拉取失败，且读取本地兜底失败：' + (err?.message || err))
+        }
+        console.warn('[gg-guide-image-dict] 使用本地兜底副本：' + FALLBACK_DICT)
+      }
+      return `export default ${JSON.stringify(text)}`
+    },
+  }
+}
+
+export default defineConfig({
+>>>>
+
+### vite.config.js
+<<<<
+    vue(),
+    /* 按需引入 Element Plus：模板里用到哪个组件就只打进哪个，样式跟着进。
+>>>>
+<<<<
+    vue(),
+    guideImageDict(),
+    /* 按需引入 Element Plus：模板里用到哪个组件就只打进哪个，样式跟着进。
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGlobalScript, loadGiftSetData } from '../composables/useData.js'
+import { IMAGE_DICT_URL } from '../config.js'
+
+>>>>
+<<<<
+import { ElMessage } from 'element-plus'
+import { charAvatarUrl, loadGiftSetData, loadImageDict } from '../composables/useData.js'
+
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+    const data = await loadGiftSetData()
+    const dict = await loadGlobalScript(IMAGE_DICT_URL, 'IMAGE_DICT').catch(() => null)
+
+>>>>
+<<<<
+    const data = await loadGiftSetData()
+    const dict = loadImageDict()
+
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+<el-check-tag
+                v-for="name in visibleCharNames"
+                :key="name"
+                :checked="owned.includes(name)"
+                class="ah-gift__char"
+                :class="{ 'opacity-50': !owned.includes(name) }"
+                :title="name"
+                @change="toggleOwned(name)"
+              >
+                <span
+                  class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                >
+                  <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                  <img
+                    v-if="charAvatar.get(name)"
+                    :src="charAvatar.get(name)"
+                    alt=""
+                    loading="lazy"
+                    class="absolute inset-0 size-full object-cover"
+                    @error="(ev) => ev.target.remove()"
+                  />
+                </span>
+                <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                  {{ name }}
+                </span>
+              </el-check-tag>
+>>>>
+<<<<
+<el-check-tag
+                v-for="name in visibleCharNames"
+                :key="name"
+                :checked="owned.includes(name)"
+                class="ah-gift__char"
+                :class="{ 'opacity-50': !owned.includes(name) }"
+                :title="name"
+                @change="toggleOwned(name)"
+              >
+                <span
+                  class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                >
+                  <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                  <img
+                    v-if="charAvatar.get(name)"
+                    :src="charAvatar.get(name)"
+                    alt=""
+                    loading="lazy"
+                    class="absolute inset-0 size-full object-cover"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+                </span>
+                <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                  {{ name }}
+                </span>
+              </el-check-tag>
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+<span
+                  class="relative h-9 shrink-0 overflow-hidden rounded-ctl bg-thumb"
+                  style="aspect-ratio: 2 / 1"
+                >
+                  <img
+                    v-if="cardMap.get(s.key)?.thumb"
+                    :src="cardMap.get(s.key).thumb"
+                    alt=""
+                    loading="lazy"
+                    class="size-full object-contain"
+                  />
+                  <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
+                    推荐
+                  </el-tag>
+                </span>
+>>>>
+<<<<
+<span
+                  class="relative h-9 shrink-0 overflow-hidden rounded-ctl bg-thumb"
+                  style="aspect-ratio: 2 / 1"
+                >
+                  <img
+                    v-if="cardMap.get(s.key)?.thumb"
+                    :src="cardMap.get(s.key).thumb"
+                    alt=""
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+                  <el-tag size="small" type="danger" effect="dark" class="absolute left-0 top-0">
+                    推荐
+                  </el-tag>
+                </span>
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+<el-check-tag
+                    v-for="name in cardMap.get(s.key)?.chars || []"
+                    :key="`${s.key}-${name}`"
+                    :checked="(cardMap.get(s.key)?.done || []).includes(name)"
+                    class="ah-gift__char"
+                    :class="{ 'opacity-50': !owned.includes(name) }"
+                    :title="name"
+                    @change="toggleSetChar(s, name)"
+                  >
+                    <span
+                      class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                    >
+                      <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                      <img
+                        v-if="charAvatar.get(name)"
+                        :src="charAvatar.get(name)"
+                        alt=""
+                        loading="lazy"
+                        class="absolute inset-0 size-full object-cover"
+                        @error="(ev) => ev.target.remove()"
+                      />
+                    </span>
+                    <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                      {{ name }}
+                    </span>
+                  </el-check-tag>
+>>>>
+<<<<
+<el-check-tag
+                    v-for="name in cardMap.get(s.key)?.chars || []"
+                    :key="`${s.key}-${name}`"
+                    :checked="(cardMap.get(s.key)?.done || []).includes(name)"
+                    class="ah-gift__char"
+                    :class="{ 'opacity-50': !owned.includes(name) }"
+                    :title="name"
+                    @change="toggleSetChar(s, name)"
+                  >
+                    <span
+                      class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                    >
+                      <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                      <img
+                        v-if="charAvatar.get(name)"
+                        :src="charAvatar.get(name)"
+                        alt=""
+                        loading="lazy"
+                        class="absolute inset-0 size-full object-cover"
+                        @error="(ev) => (ev.target.style.display = 'none')"
+                        @load="(ev) => (ev.target.style.display = '')"
+                      />
+                    </span>
+                    <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                      {{ name }}
+                    </span>
+                  </el-check-tag>
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+<span
+                  class="h-9 shrink-0 overflow-hidden rounded-ctl bg-thumb"
+                  style="aspect-ratio: 2 / 1"
+                >
+                  <img
+                    v-if="cardMap.get(s.key)?.thumb"
+                    :src="cardMap.get(s.key).thumb"
+                    alt=""
+                    loading="lazy"
+                    class="size-full object-contain"
+                  />
+                </span>
+>>>>
+<<<<
+<span
+                  class="h-9 shrink-0 overflow-hidden rounded-ctl bg-thumb"
+                  style="aspect-ratio: 2 / 1"
+                >
+                  <img
+                    v-if="cardMap.get(s.key)?.thumb"
+                    :src="cardMap.get(s.key).thumb"
+                    alt=""
+                    loading="lazy"
+                    class="size-full object-contain"
+                    @error="(ev) => (ev.target.style.display = 'none')"
+                    @load="(ev) => (ev.target.style.display = '')"
+                  />
+                </span>
+>>>>
+
+### src/views/GiftSet.vue
+<<<<
+<el-check-tag
+                    v-for="name in cardMap.get(s.key).chars"
+                    :key="`${s.key}-${name}`"
+                    :checked="cardMap.get(s.key).done.includes(name)"
+                    class="ah-gift__char"
+                    :class="{ 'opacity-50': !owned.includes(name) }"
+                    :title="name"
+                    @change="toggleSetChar(s, name)"
+                  >
+                    <span
+                      class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                    >
+                      <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                      <img
+                        v-if="charAvatar.get(name)"
+                        :src="charAvatar.get(name)"
+                        alt=""
+                        loading="lazy"
+                        class="absolute inset-0 size-full object-cover"
+                        @error="(ev) => ev.target.remove()"
+                      />
+                    </span>
+                    <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                      {{ name }}
+                    </span>
+                  </el-check-tag>
+>>>>
+<<<<
+<el-check-tag
+                    v-for="name in cardMap.get(s.key).chars"
+                    :key="`${s.key}-${name}`"
+                    :checked="cardMap.get(s.key).done.includes(name)"
+                    class="ah-gift__char"
+                    :class="{ 'opacity-50': !owned.includes(name) }"
+                    :title="name"
+                    @change="toggleSetChar(s, name)"
+                  >
+                    <span
+                      class="relative grid size-8 place-items-center overflow-hidden rounded-ctl bg-thumb text-[10px] font-semibold text-muted"
+                    >
+                      <span aria-hidden="true">{{ name.charAt(0) }}</span>
+                      <img
+                        v-if="charAvatar.get(name)"
+                        :src="charAvatar.get(name)"
+                        alt=""
+                        loading="lazy"
+                        class="absolute inset-0 size-full object-cover"
+                        @error="(ev) => (ev.target.style.display = 'none')"
+                        @load="(ev) => (ev.target.style.display = '')"
+                      />
+                    </span>
+                    <span class="w-full break-all text-center text-[10px] leading-tight text-muted">
+                      {{ name }}
+                    </span>
+                  </el-check-tag>
+>>>>
+
+== NEWS ==
+### AGENTS.md
+<<<<
+# 给 AI 助手的维护手册
+
+> 读完本文件，简单确认即可，**等我下指令**。不要主动给方案或改代码。
+> 只记规则、约定、诊断与踩坑结论；过程和历史留在 `CHANGELOG.md`。
+
+## 〇、每次改动的铁律
+
+0. **顺序固定**：同步 GitHub → 过 skill → 读 `铁律.md` / 本文件 / `CHANGELOG.md` / `README.md` → 给方案等确认 → 一次改完 → 一次构建 / 核查 → 一份清单。
+1. **先对齐 GitHub**：`git fetch` 以远端 `main` 为基准并记下 SHA。
+2. **过一遍 skill**：读相关 `SKILL.md`；需要新能力再用 find-skills 查，不盲目安装。
+3. **一批做完**：不截图、不做图片处理；不重复读同一段；不为小改动反复全量验证。
+4. **同步文档**：`README.md`（用户可见行为变了）、`CHANGELOG.md`（每天记）、`AGENTS.md`（约定变了）。
+5. **自检写进清单 `CHECKS`**，Actions 构建通过才算完成。
+6. **涉及数据改动**（字典格式、存档格式）时先说清会不会影响已有数据，并做旧数据迁移。
+7. **文档不是可选项**；但不写流水账。
+
+### 文档硬要求
+
+- **README**：统一主流结构 —— 标题 + 简介 / 在线地址 / 功能 / 工具说明 / 技术栈 / 项目结构 / 本地开发 / 部署 / 数据与共享文件 / 文档 / 致谢。不用旧版 emoji 大段落。
+- **CHANGELOG**：时间倒序；当前月按天（一天一条，同天合并），今年之前按月「YYYY 年 M 月」，往年按年「YYYY 年」；每条只写 **起因 / 经过 / 结果** 三行（各一行），不写子条目和「补充」段；历史也按此整理。
+- **AGENTS**：只留浓缩规则、约定、诊断与经验，一条经验一行，不写日期、批次经过和故事；历史批次只留在 `CHANGELOG.md`。
+
+### 安全底线
+
+- 用户输入 / 字典文本进 DOM 前必须转义（`innerHTML` / `v-html`）。
+- 不执行不可信 JS；编辑器导入 JS 数据文件必须二次确认 + 校验文件头（`window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {`）。
+- 文件名 / URL 参数消毒；UID 只保留数字。
+- 图片加载失败只能隐藏节点（`display` / 状态位），**绝不能 `remove()` 掉 Vue 管理的 DOM**。
+- `new Function` 只用于构建期固化的常量文本（图片字典）或通过文件头校验 + 确认后的数据文件。
+
+## 一、环境约束
+
+| 约束 | 后果 |
+|---|---|
+| 我**只用手机**操作 GitHub 网页端 | 方案不能依赖命令行；改文件只能整体覆盖 |
+| 我**看不到 Console** | 出错只能靠页面现象、UI 反馈、导出结果判断 |
+| 我**没有本地构建环境** | 构建靠 GitHub Actions，改完必须等部署 |
+| 排查靠**截图 + 粘贴文本** | 报错必须能被「看到」，否则无法定位 |
+
+**推论**：所有方案要满足「手机上能贴、出错能看见、失败能回退」。
+
+## 二、协作流程
+
+1. **先给方案，我确认后再给代码。**
+2. **一次给 3 到 4 个完整文件**，每个文件必须完整、4 个反引号包裹。
+3. 改动前说清：动的是**共享层还是单个页面**、影响范围、是否影响已有存档。
+4. **不记流水账**：只说做完了什么，不写过程。
+5. 文档里**不嵌套三反引号**，内层代码块用 4 空格缩进。
+6. **定位改动**：1 处 1 行内 → 文件名 + 完整一整行 + 共几处；2 处以上或整块 → 全文；机械改动 / 大删除 → 清单。
+7. **纪律**：grep 原文不要 `head` 截断；自检查实际行为，不查名字。
+
+### 三份文档分工
+
+| 文件 | 给谁看 |
+|---|---|
+| `README.md` | 使用者：功能、入口、数据存哪、常见问题 |
+| `CHANGELOG.md` | 每日 / 每月 / 每年里程碑，三条格式 |
+| `AGENTS.md` | 本文件：AI 的维护手册（流程 / 约定 / 诊断 / 经验） |
+
+## 三、当前架构
+
+单一 Vue SPA，**没有 iframe、没有多页构建**；5 个路由组件全部静态 `import` 打进主包（国内网络下不按页懒加载）。
+
+```text
+├── index.html              主题预置 + 加载守卫
+├── public/
+│   ├── data/               游戏数据（tales.js / gift-set.js，运行时加载）
+│   └── icons/              favicon + icon-512
+├── src/
+│   ├── components/         AppNav / AppDrawer / SolarIcon
+│   ├── composables/        useTheme / useData
+│   ├── data/               image-dict-fallback.js（构建兜底副本）
+│   ├── icons/              Solar 图标注册
+│   ├── styles/             tokens.css / base.css / app.css
+│   └── views/              Home / Tales / GiftSet / TalesEditor / GiftSetEditor
+├── vite.config.js          构建配置 + virtual:guide-image-dict 插件
+└── .github/workflows/      构建检查 + 部署 + Reorg
+```
+
+### 路由
+
+| 路径 | 页面 | 进导航 |
+|---|---|---|
+| `/` | 首页 | — |
+| `/tales` | 游逸旅闻 | 是 |
+| `/gift-set` | 尘歌壶赠礼套装 | 是 |
+| `/tales-editor` | 游逸旅闻编辑器 | 否（内部页） |
+| `/gift-set-editor` | 尘歌壶赠礼套装编辑器 | 否（内部页） |
+
+`meta`：有 `label` → 进导航；只有 `title` → 仅顶栏标题；`internal: true` → 顶栏不显示菜单按钮。
+
+### 跨仓库依赖
+
+- **只剩一个，且发生在构建期**：`vite.config.js` 的 `gg-guide-image-dict` 插件从 `GRILLED-TIGER-FISH-LW/genshin-guide` 的 `main` 分支拉取 `public/shared/image-dict.js`，失败时依次尝试 jsDelivr，再失败读取已提交的 `src/data/image-dict-fallback.js`。
+- 插件对外提供虚拟模块 `virtual:guide-image-dict`（默认导出字典原文），`useData.js` 的 `loadImageDict()` 执行一次并缓存对象。
+- 四个页面（`GiftSet` / `GiftSetEditor` / `Tales` / `TalesEditor`）统一用 `loadImageDict()`，**运行时不再请求 GitHub Pages**。
+- **不要再引入**主仓库的 `image-loader.js` / `ui-icons.js` / 样式文件；本仓库只借角色头像与 order。
+- 字典里 `order === 1` 的旅行者一家不进这四个页面（5 处枚举循环都有 `item.order === 1` 跳过；GiftSet 另有 `EXCLUDED = /^(旅行者|奇偶)/` 过滤旧存档）。**过滤只留在这四个页面**，别搬进字典或加载器。
+- 主仓库以后再改图片字典结构，这边跟着改；构建插件会拉最新，但字段用法要同步。
+
+## 四、实现约定
+
+### 令牌与控件
+
+- 颜色 / 字号 / 间距 / 圆角 / 控件高度集中在 `src/styles/tokens.css`，改色只改这一个文件；两仓库 `tokens.css` 要求逐字节相同。
+- 颜色取 Claude 官方七色（Dark `#141413`、Light `#faf9f5`、Mid Gray `#b0aea5`、Light Gray `#e8e6dc`、Orange `#d97757` accent、Blue `#6a9bcc` info、Green `#788c5d` success）；几何取 Notion（控件 8px、卡片 12px、胶囊只给页签 / 徽章）。中间色只混两个纯色并标比例；`danger` / `warning` 单独留；不写裸 hex。
+- 选中态：`accent-soft` 垫色 + `accent-strong` 文字（抽屉加 2px `accent` 竖条）；深色靠 `[data-theme="dark"]` 变量覆盖，不用 `dark:`。
+- 控件跟所在面同色：卡片里的控件底用 `--color-surface` + `--el-border-color*` 描边；凹槽表面统一 `--color-sunken`（暗色下比 surface 亮一档）；EP 组件变量盖在组件选择器上，不写 `:root`。
+- 间距只用数值刻度（4/8/12/16/20/24/32/40/48/64/96/120）；**不要定义 `--spacing-<名字>`**（会撞 Tailwind `--container-*`，把弹窗打扁）。
+- 字号只用 Notion 档：`text-micro` 12 / `text-caption` 13 / `text-body-sm` 14 / `text-body-md` 16 / `text-heading-5` 18 / `text-button` 14/500；`text-[10px]` 是历史豁免，别再新增。
+- 控件高度：输入框 / 下拉 / 表单主按钮 44px（`h-control`）；胶囊标签页 / 图标按钮 / 列表行按钮 36px；分段控件内边距驱动；缩略图 / 头像 32px（列表）· 40px（详情），套装图 2:1。
+- 组件内边距令牌：`--spacing-btn-x: 18px` / `--spacing-btn-y: 10px` / `--spacing-btn-ghost-x: 12px` / `--spacing-btn-ghost-y: 8px` / `--spacing-input-x: 16px` / `--spacing-input-y: 12px`。
+- 焦点统一 `focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent`；容器裁 outline 用负 offset；错误态换 `outline-danger`；程序化聚焦容器 `focus:outline-none`。不再用 `focus:ring-*`。
+- 禁用：`backdrop-filter`；颜色属性 `transition`（只允许 transform / opacity / box-shadow）；裸 `1fr`；单独 `outline-none`；布局 `margin`（用 `gap`）。
+- 状态类：`.is-active` / `.is-open` / `.is-visible` / `.hidden`；业务状态用 `.is-biz-hidden`。UI 文案不写具体数字，除非来自数据。
+
+### 页面骨架与数据
+
+- 页面容器 `grid h-full grid-rows-[auto_minmax(0,1fr)_auto]`；最外层 `h-dvh overflow-hidden`。
+- **图片失败处理**：首字常驻，图片绝对定位盖在上面；`@error` 只把图片 `display = 'none'`，`@load` 恢复 `display = ''`；**不要 `target.remove()`**（会删掉 Vue 管理的节点，后续重渲染报 `insertBefore` 空指针）。套装缩略图同样隐藏节点，不删除。
+- **导出 / 序列化只读**：用副本，不改动编辑中的对象。
+- 表单输入输入即生效，不要「必须选中某项才落值」。
+- 编辑器首次打开：`init()` 无草稿自动 `loadDict` / `fetchOnline()`；导出前做校验（缺字段 / 重复 id 弹警告列表）；草稿自动存 localStorage（400ms 防抖），导出成功后清草稿。
+- 两个编辑器导入数据文件：先校验文件头（`window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {`），再 `ElMessageBox.confirm` 确认，再 `parseDataJs()`；取消或校验失败不动当前数据。
+- `GiftSetEditor` 的 `parseDataJs` 后做 `normalizeData()`（地区补全 / 排序 / 旧占位修正）。
+- 编辑器删除 / 重排 / 移动 id：保持 id 唯一；重排按当前列表顺序 1…N；移动时冲突项交换 id。
+
+### 本地存储与数据格式
+
+- 旅闻完成记录键：`genshin_travelers_tales_completed_v2`；记录键使用 `JSON.stringify([character, version, title])`，**不要再用 `·` 拼接**（角色名 / 标题可能带 `·`）。旧记录载入 / 导入时通过 `legacyKey(e)`（`角色·版本·标题`）与两段旧格式映射迁移；迁移后自动保存并清理无效键。
+- 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
+- UID 输入只保留数字并截断 15 位。
+- `public/data/*.js` 是运行时脚本（`window.TRAVELERS_TALES` / `window.HOMEWORLD_GIFT_SETS`），不参与打包；编辑器导出文件名直接是 `tales.js` / `gift-set.js`。
+- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 拼图；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
+- 存档导入是覆盖，不是合并；老格式旅闻存档（id / 两段 / 三段字符串 / 新 JSON 键）都要能读。
+
+### 依赖与打包
+
+- 路由组件全部静态 `import`；Element Plus 用 `unplugin-vue-components` 按需引入，`ElMessage` / `ElMessageBox` 样式在 `main.js` 手工引。
+- 构建期只额外依赖 `virtual:guide-image-dict`（见上）；本地兜底副本 `src/data/image-dict-fallback.js` 只保留角色头像与 order，**不要删**，构建失败时靠它。
+- 去掉 `src/config.js` 的远程字典 URL 后，不要再把运行时远程 URL 加回来。
+- 部署目标：GitHub Actions → Pages；`base` 默认 `/adventurer-handbook/`，`SITE_BASE=/` 可切根域名。
+
+## 五、诊断套路
+
+### 白屏
+
+① `Settings → Pages → Source` 必须是 `GitHub Actions`；② `vite.config.js` 的 `base: '/adventurer-handbook/'` 在不在；③ 缓存（Pages HTML 约 10 分钟，加 `?t=1`）。`index.html` 守卫 4 秒无内容会把实际脚本路径打上屏。
+
+| 屏幕显示的路径 | 结论 |
+|---|---|
+| 带 `/adventurer-handbook/assets/` | base 对，产物没部署上去 |
+| 只有 `/assets/…` | base 配错 |
+| 是 `/src/main.js` | Pages 源没切成 GitHub Actions |
+
+### 「页面启动失败」/ `insertBefore` 空指针
+
+`main.js` 的错误处理器把整个 `#app` 替换成错误屏。常见原因是某个 `@error` / 事件里直接 `remove()` 了 Vue 管理的节点，后续 patch 找不到锚点 → `Cannot read properties of null (reading 'insertBefore')`。查 `src` 里所有 `target.remove()`、`removeChild`、`innerHTML`；图片失败只隐藏节点并加 `@load` 恢复。
+
+### 「改了但没效果」/ 样式没生效
+
+- 先搜独特标记确认文件真更新；不带 `?t=` 可能是缓存；部分生效先看 Actions 是否绿。
+- 挂在内置组件上的自定义类要带组件前缀提权（`.el-text.ah-text-muted`），EP CSS 晚于 `app.css` 加载。
+- 同元素两个同属性 utility 谁赢看生成顺序 → 让它们互斥。
+- 手写 CSS 里的 `var(--color-x)` 没有 utility 用到 → Tailwind 不输出，改用 `@apply`。
+- EP 的 CSS 不带 `@layer`，会压掉 `@layer utilities`：`el-main` 自带 `display:block`，给它写 grid 类无效；两栏骨架走 `app.css` 非分层规则 `.ah-shell--split > .el-main`。
+- 整页横向溢出 → grid 容器加 `grid-cols-1`；滚动容器在 grid 里用原生 `overflow-y:auto`，不要用 `el-scrollbar`。
+
+### 图标 / 手机 / 部署
+
+- 图标 key 是驼峰（`ui.chevronDown`）且带组名；取不到只渲染空白；线条图标必须是填充路径。
+- 手机窄屏是分栏切换（列表 ↔ 表单）：清空选中项必须切回列表；返回按钮放最外层。
+- Deploy 一直 `queued`：`deploy.yml` 的 `concurrency group: pages` 里有未结束 run 会阻塞后续；把 group 换名（如 `pages-2`）提交即可，Reorg 不受影响。
+- 部署日志：`Actions` → 红 workflow → `build` → 红步骤 → 拉到最底。常见：`Could not resolve "../composables/x.js"`（路径 / 大小写）、`Cannot use import statement outside a module`（缺 `"type":"module"`）、`Get Pages site failed`（Pages 源不对）。
+- 页面能开但内容空：检查 `public/data/` 路径与 `loadGlobalScript` 的绝对 URL 规则（绝对 URL 不拼 `BASE_URL`）。
+- 构建日志出现 `[gg-guide-image-dict] 使用本地兜底副本`：说明 guide 拉取失败，页面仍可用；若头像缺失是兜底副本旧了，重新生成即可。
+
+## 六、清单式 Action
+
+机械改动交给 `.github/workflows/reorg.yml`，清单写仓库根 `reorg-list.txt`。五段（`== 段名 ==`）：`MOVES`（`旧路径 -> 新路径`）、`EDITS`（`### 文件路径` + `<<<<` 原文 `>>>>` + `<<<<` 新文 `>>>>` 原文逐字且唯一）、`NEWS`（新建文本文件 `### 路径` + 一段全文，已存在即中止）、`DELETES`、`CHECKS`（一行一条命令，非 0 即中止）。
+
+- 顺序：`MOVES → EDITS → NEWS → DELETES → CHECKS → 构建 → 推送`；自检在 `git add -A` 前跑。
+- 清单头写仓库、基准 SHA、`# 清单名：xxx`；名字只允许 `[A-Za-z0-9._-]`；Run workflow 时 `batch` 留空自动读。两个仓库的 `reorg.yml` 逐字节相同。
+- 解析：多行块走 python；`###` 只在标记区外当块头；`EDITS` 段里不要写 `#` 注释行。
+- 失败即中止：找不到原文、原文出现多次、NEWS 已存在、CHECKS 非 0。
+- MOVES 不建父目录；NEWS 会自动建父目录。整文件重写可先 `MOVES 旧 -> 旧.reorg-old`，再 `NEWS` 新文件，CHECKS 第一条 `rm -f 旧.reorg-old`（不要在 DELETES 里删，`git mv` 已暂存会被 `git rm` 拒绝）。
+- 不改 `reorg-list.txt` 自己；只推 `reorg-<名字>`，永远不碰 main；`workflow_dispatch` 只能触发默认分支已有 workflow。
+- 跑法：改清单 → 提交一次 → Actions → Reorg → Run workflow（batch 留空）→ 验收 `https://github.com/GRILLED-TIGER-FISH-LW/adventurer-handbook/compare/main...reorg-<名字>` → PR → Merge → 删分支。
+- 省成本：抓文件只抓要改的行、一次 ≤ 60 行、不打印整文件 diff、本地验证最多一次。
+
+## 七、经验
+
+- 图片失败只隐藏节点：`style.display='none'` + `@load` 恢复；直接 `remove()` 会让 Vue 报 `insertBefore`。
+- 首字兜底常驻，图片绝对定位盖在上面，失败自然露出首字。
+- 记录键不要用可见分隔符拼字符串（角色名带 `·`）；用 JSON 数组并迁移旧数据。
+- 本地存储键名、存档字段、编辑器草稿键都不能改名；改格式必须兼容旧数据。
+- 编辑器导入 JS 数据：校验文件头 + 二次确认；`new Function` 只执行通过校验的文本。
+- 导出序列化用副本，不能改动编辑中的对象。
+- 按需引入 EP 后，挂在 EP 组件上的自定义类一律加组件前缀提权。
+- Tailwind 在 EP 组件上不可靠（EP CSS 无 `@layer`）；布局去 `app.css` 写非分层规则。
+- 两张 `el-button` 相邻时 EP 有 12px margin，`app.css` 归零后间距只由 `gap` 决定；`ElMessageBox` 按钮要单独补 `display:flex; gap:12px`。
+- 路由单包（约 490 KB / gzip 167 KB）是国内网络下的故意取舍；成功打开一次后切页不联网。
+- 图片字典构建期内置（`virtual:guide-image-dict`），不要改回运行时远程脚本；兜底副本只含角色头像，构建日志会提示是否用了兜底。
+- 站点图标用 `./icons/…` 相对路径；子路径部署下绝对 `/favicon.ico` 必然 404。
+- 字体样式组件 / 对话框等 EP 浮层要用 `teleported` 默认行为，别把浮层塞进 overflow 容器。
+- 列表 / 表单在手机上用分栏切换，清空选中要同时切回列表。
+- `tokens.css` 与主仓库逐字节相同；颜色只取 Claude 七色，刻度只取 Notion。
+
+## 八、待办
+
+- **字体族换 Notion Sans（= Inter）**：会牵动文字度量，单独一批，排在最后。
+- **主仓库 `tokens.css` / `base.css`**：与 handbook 同一份刻度，改一边要同步另一边（两个文件应逐字节相同）。
+- **可选**：`Field` 组件没有前后缀插槽，搜索框仍是内联写法；两个编辑器目前只能靠浏览器后退离开，可加「返回工具页」按钮。
+- **构建兜底副本**：`src/data/image-dict-fallback.js` 当前由主仓库字典生成（只含角色头像）；主仓库字典结构变化后要重新生成。
+- **数据维护**：`public/data/gift-set.js` / `tales.js` 由编辑器维护；新套装 key 若 yatta 还未上传图片，先检查 `https://gi.yatta.moe/assets/UI/furnitureSuite/<key>.png` 是否存在。
+>>>>
+
 ### README.md
 <<<<
-  **按需引入**：模板里用到哪个组件才打哪个，首屏 JS + CSS 从 410 KB 降到约 135 KB（gzip）。
+# 提瓦特冒险之证
+
+《原神》游逸旅闻与尘歌壶赠礼套装查询、进度记录工具。纯前端，数据保存在本机浏览器，不登录、不上传。
+
+## 在线地址
+
+<https://grilled-tiger-fish-lw.github.io/adventurer-handbook/>
+
+## 功能
+
+- **游逸旅闻**：按角色 / 版本 / 状态 / 类型筛选，点击记录完成进度，显示已完成计数。
+- **尘歌壶赠礼套装**：勾选已拥有角色，计算推荐套装，按套装记录送出进度，支持搜索与筛选。
+- **进度存档**：两个查询页均可导出 / 导入 JSON 存档，UID 只用于存档文件名。
+- **数据编辑器**：游逸旅闻与赠礼套装编辑器，自动保存草稿，导出 `tales.js` / `gift-set.js`，导入前校验文件头并二次确认。
+- **主题**：首次跟随系统，之后记住手动选择；路由单包，图片字典构建时内置。
+
+## 工具说明
+
+- **首页** `#/`：功能卡片入口与深浅色切换。
+- **游逸旅闻** `#/tales`：搜索角色名 / 旅闻名，按版本、完成状态、隐藏类型筛选，点卡片切换完成状态。
+- **赠礼套装** `#/gift-set`：先勾选拥有角色，再查看推荐套装与全部套装；展开卡片点角色格记录送出状态。
+- **游逸旅闻编辑器** `#/tales-editor`：内部页，新增 / 修改旅闻条目，导出覆盖 `public/data/tales.js`。
+- **赠礼套装编辑器** `#/gift-set-editor`：内部页，维护套装、地区、套装图 URL 与偏好角色，导出覆盖 `public/data/gift-set.js`。
+
+## 技术栈
+
+- Vue 3 + Vite + vue-router（hash 路由）
+- Element Plus（按需引入）与 `@element-plus/icons-vue`
+- Tailwind CSS 4
+- `@solar-icons/vue` 内容标识图标
+- 纯静态部署，无后端；进度存 `localStorage`
+
+## 项目结构
+
+```text
+index.html                  入口：主题预置、加载守卫
+src/
+  main.js router.js App.vue
+  components/               导航 / 抽屉 / 图标
+  composables/              useTheme / useData
+  icons/                    Solar 图标注册
+  styles/                   tokens.css / base.css / app.css
+  views/                    Home / Tales / GiftSet / TalesEditor / GiftSetEditor
+  data/                     image-dict-fallback.js（构建拉取失败时的兜底副本）
+public/
+  data/                     tales.js / gift-set.js
+  icons/                    favicon 与站点图标
+vite.config.js              构建配置 + 图片字典构建期内置插件
+```
+
+## 本地开发
+
+要求 Node.js 20+。
+
+```bash
+npm install
+npm run dev
+npm run build
+npm run preview
+```
+
+构建时会从 `genshin-guide` 的 `main` 分支拉取最新 `public/shared/image-dict.js` 打进主包；拉取失败则使用 `src/data/image-dict-fallback.js` 兜底。
+
+## 部署
+
+默认构建到 GitHub Pages 子路径 `/adventurer-handbook/`；换到根域名（EdgeOne / Cloudflare 等）时设置环境变量：
+
+```bash
+SITE_BASE=/ npm run build
+```
+
+## 数据与共享文件
+
+- `public/data/tales.js`、`public/data/gift-set.js`：两个编辑器的数据文件，运行时加载；编辑器导出文件名与之一致。
+- `src/data/image-dict-fallback.js`：只包含角色头像数据的兜底字典；正式构建优先拉取 `genshin-guide` 的完整图片字典。
+- 角色头像来自 `genshin-guide` 的图片字典（规则与主仓库一致）。
+- 本地存储键：
+  - 旅闻：`genshin_travelers_tales_completed_v2`、`genshin_travelers_tales_uid_v1`
+  - 赠礼套装：`genshin_homeworld_gift_sets_owned_v1`、`..._completed_v1`、`..._uid_v1`
+  - 编辑器草稿：`genshin_travelers_tales_editor_draft_v1`、`genshin_homeworld_gift_sets_editor_draft_v1`
+  - 主题：`adventurer-handbook-theme`
+
+## 文档
+
+- [AGENTS.md](AGENTS.md)：维护约定、架构说明、诊断与经验。
+- [CHANGELOG.md](CHANGELOG.md)：更新记录。
+
+## 致谢
+
+- 中文名与图鉴数据：[Project Amber](https://gi.yatta.moe)、[lunaris](https://lunar.is)
+- UI 图标：[Fluent UI System Icons](https://yesicon.app/zh-Hans/fluent)
+- 图片字典 / 设计令牌：与 [genshin-guide](https://grilled-tiger-fish-lw.github.io/genshin-guide/) 共用
 >>>>
-<<<<
-  **整站一个主包**：工具页不分包、按需引入的组件也一起打进主包，首次 JS + CSS 约 170 KB（gzip）；成功打开一次后，切菜单不再请求 GitHub Pages，国内不开 VPN 也不会点不动。
->>>>
+
 ### CHANGELOG.md
 <<<<
-### 2026-12-13 · AGENTS 加「严禁多余步骤」
+# 更新记录
 
-- **起因**：一个小改动被拆成大量重复读取、全量验证和往返步骤，浪费 token。
-- **经过**：AGENTS 的「每次改动的铁律」第 4 条写明：能一步做完的不拆三步，不重复读同一段、不为小改动反复全量验证。
-- **结果**：后续改动的工具调用只花在必要处。
->>>>
-<<<<
+按时间倒序排列（最新在最上）。
+
+**归档规则**：
+
+| 范围 | 粒度 |
+|---|---|
+| 当前月份 | 按天，一天一条；同一天多次改动合并 |
+| 今年之前的月份 | 每个月合并成一条「YYYY 年 M 月」 |
+| 往年 | 每年合并成一条「YYYY 年」 |
+
+**每条格式**：`起因` → `经过` → `结果`，各一行（最多三行）。
+
+---
+
+## 2026 年 12 月
+
+### 2026-12-16 · 图片失败不再删 DOM；图片字典构建期内置；导入校验；旅闻记录键修复
+
+- **起因**：编辑套装时新图 404 触发 `@error` 直接 `remove()` 掉 Vue 管理的 `<img>`，随后重新渲染报 `insertBefore` 空指针并把整页替换成「页面启动失败」；页面运行时仍向 GitHub Pages 拉图片字典，国内网络下会缺头像；`Tales.vue` 用 `·` 拼接完成记录，角色名带 `·` 会拆错段；两个编辑器导入 JS 数据文件无确认、无文件头校验；README / AGENTS 格式旧、有流水账。
+- **经过**：所有图片 `@error` 改为隐藏图片并在 `@load` 恢复，头像首字兜底保留；`vite.config.js` 增加 `virtual:guide-image-dict`，构建时从 genshin-guide 拉最新 `image-dict.js` 打进主包，失败回退 `src/data/image-dict-fallback.js`，四个页面改用 `loadImageDict()`，删除 `src/config.js`；`Tales.vue` 记录键改成 JSON 数组并迁移旧 localStorage / 导入存档；两个编辑器导入前校验 `window.TRAVELERS_TALES = {` / `window.HOMEWORLD_GIFT_SETS = {` 文件头并弹确认框；README 改主流结构、AGENTS 压缩为规则经验、CHANGELOG 历史合并为三行。
+- **结果**：图片 404 不再导致整页崩溃，修好 key 后图片自动恢复；页面运行时不再依赖 GitHub Pages；旧旅闻记录自动迁移且支持带 `·` 的角色名；导入数据必须二次确认；文档统一。
+
 ### 2026-12-13 · AGENTS 加规则；菜单改单包，不开 VPN 也能点
 
 - **起因**：一个小改动被拆成大量重复读取、全量验证和往返步骤；不开 VPN 时工具页按需拉 GitHub Pages 分块失败，点菜单什么都不发生。
 - **经过**：AGENTS 的「每次改动的铁律」第 4 条写明：能一步做完的不拆三步，不重复读同一段、不为小改动反复全量验证；四个工具页改成静态 `import`，不再按页分包。
 - **结果**：主包约 490 KB（gzip 167 KB）；成功打开一次后，切菜单不再联网。
+
+### 2026-12-11 · 删掉角色图导入；Element Plus 改按需引入
+
+- **起因**：图片识别那条链路（OCR + 头像指纹）维护成本大于收益、识别率不稳定；首屏还把整套 Element Plus 打进来（约 410 KB），线路慢时要等十几秒。
+- **经过**：整条导入功能连同 `public/ocr/`、指纹文件一起删除，回到手点勾选；Element Plus 改成按需引入（`ElMessage` / `ElMessageBox` 的样式手工引）；自定义工具类加 `.el-text` 前缀提权，修掉按需引入后间距与次要文字颜色被懒加载样式覆盖的问题；AGENTS 顶部加了「每次改动必须同步三份文档」的契约。
+- **结果**：首屏 410 KB → 约 135 KB（gzip）；识别功能下线，界面回到手填，间距与配色恢复。
+
+## 2026 年 11 月
+
+### 2026 年 11 月 · 迁到 Vue SPA、全站回归 Element Plus、配色与刻度统一
+
+- **起因**：老架构是「外壳 iframe + 跨仓库动态加载共享资源」，主题与样式分散；自造控件不统一；`tokens.css` 只有颜色没有尺寸刻度，EP 用法还有一批无效类名。
+- **经过**：整仓库重建为 Vite + Vue 3 + Tailwind 单页应用，令牌本地化；按 Claude（颜色）与 Notion（字号 / 圆角 / 间距 / 控件高度）落刻度；全站控件与文本统一到 Element Plus 并清理无效类名 / prop / CSS；令牌对齐 Claude 官方七色、统一选中态与凹槽表面；顺手修抽屉间距、首页卡片、站点图标相对路径、消息框按钮间距与滚动区布局。
+- **结果**：站点变成单一 Vue 应用，主题切换不再跨 iframe；四个页面与两个编辑器共用同一套令牌与控件；全站只剩 EP 原生控件与官方七色；标签页与添加到桌面都有图标。
+
+## 2026 年 10 月
+
+### 2026 年 10 月 · 统一设计系统 + 赠礼套装上线
+
+- **起因**：两个工具各自维护样式与图标，类名与共享层脱节；页面视觉与主仓库不一致，也没有统一的图标规范。
+- **经过**：游逸旅闻迁入 `tools/tales/`；尘歌壶赠礼套装从零上线；图标统一到 `window.ICONS` 内联 SVG 并确立两档尺寸；四个页面的搜索框、下拉、空态、图标容器改用共享组件；跨仓库引用统一为绝对 URL；根目录三个冗余文件清除。
+- **结果**：两个查询页与两个编辑器全部接入主仓库设计系统；窄屏按钮统一收成纯图标方块；赠礼套装的角色栏、推荐算法、四档完成状态成型。
+
+---
+
+> 协作流程、环境约束、诊断套路与已知坑位见 [AGENTS.md](./AGENTS.md)。
 >>>>
-### AGENTS.md
+
+### src/data/image-dict-fallback.js
 <<<<
-### 站点图标
+/* 构建失败时的兜底副本：只含 handbook 用到的角色头像数据。
+   正式构建会优先从 genshin-guide 拉取最新 image-dict.js。 */
+window.IMAGE_DICT = {
+ "config": {
+  "characters": {
+   "prefix": "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_",
+   "ext": ".webp",
+   "alt": {
+    "prefix": "https://gi.yatta.moe/assets/UI/UI_AvatarIcon_",
+    "ext": ".png"
+   },
+   "card": {
+    "prefix": "https://api.lunaris.moe/data/assets/namecardpic/UI_NameCardPic_",
+    "ext": "_P.png",
+    "alt": {
+     "prefix": "https://gi.yatta.moe/assets/UI/namecard/UI_NameCardPic_",
+     "ext": "_P.png"
+    }
+   },
+   "folder": {
+    "": "images/gi/avatar/",
+    "art": "images/gi/art/"
+   }
+  }
+ },
+ "characters": {
+  "旅行者": {
+   "name": "旅行者",
+   "star": 5,
+   "order": 1
+  },
+  "旅行者·冰": {
+   "name": "旅行者·冰",
+   "star": 5,
+   "order": 1
+  },
+  "安柏": {
+   "name": "安柏",
+   "key": "Ambor",
+   "star": 4,
+   "order": 2
+  },
+  "凯亚": {
+   "name": "凯亚",
+   "key": "Kaeya",
+   "star": 4,
+   "order": 3
+  },
+  "丽莎": {
+   "name": "丽莎",
+   "key": "Lisa",
+   "star": 4,
+   "order": 4
+  },
+  "芭芭拉": {
+   "name": "芭芭拉",
+   "key": "Barbara",
+   "star": 4,
+   "order": 5
+  },
+  "雷泽": {
+   "name": "雷泽",
+   "key": "Razor",
+   "star": 4,
+   "order": 6
+  },
+  "香菱": {
+   "name": "香菱",
+   "key": "Xiangling",
+   "star": 4,
+   "order": 7
+  },
+  "北斗": {
+   "name": "北斗",
+   "key": "Beidou",
+   "star": 4,
+   "order": 8
+  },
+  "行秋": {
+   "name": "行秋",
+   "key": "Xingqiu",
+   "star": 4,
+   "order": 9
+  },
+  "凝光": {
+   "name": "凝光",
+   "key": "Ningguang",
+   "star": 4,
+   "order": 10
+  },
+  "菲谢尔": {
+   "name": "菲谢尔",
+   "key": "Fischl",
+   "star": 4,
+   "order": 11
+  },
+  "班尼特": {
+   "name": "班尼特",
+   "key": "Bennett",
+   "star": 4,
+   "order": 12
+  },
+  "诺艾尔": {
+   "name": "诺艾尔",
+   "key": "Noel",
+   "star": 4,
+   "order": 13
+  },
+  "重云": {
+   "name": "重云",
+   "key": "Chongyun",
+   "star": 4,
+   "order": 14
+  },
+  "砂糖": {
+   "name": "砂糖",
+   "key": "Sucrose",
+   "star": 4,
+   "order": 15
+  },
+  "琴": {
+   "name": "琴",
+   "key": "Qin",
+   "star": 5,
+   "order": 16
+  },
+  "迪卢克": {
+   "name": "迪卢克",
+   "key": "Diluc",
+   "star": 5,
+   "order": 17
+  },
+  "七七": {
+   "name": "七七",
+   "key": "Qiqi",
+   "star": 5,
+   "order": 18
+  },
+  "莫娜": {
+   "name": "莫娜",
+   "key": "Mona",
+   "star": 5,
+   "order": 19
+  },
+  "刻晴": {
+   "name": "刻晴",
+   "key": "Keqing",
+   "star": 5,
+   "order": 20
+  },
+  "温迪": {
+   "name": "温迪",
+   "key": "Venti",
+   "star": 5,
+   "order": 21
+  },
+  "可莉": {
+   "name": "可莉",
+   "key": "Klee",
+   "star": 5,
+   "order": 22
+  },
+  "迪奥娜": {
+   "name": "迪奥娜",
+   "key": "Diona",
+   "star": 4,
+   "order": 23
+  },
+  "达达利亚": {
+   "name": "达达利亚",
+   "key": "Tartaglia",
+   "star": 5,
+   "order": 24
+  },
+  "辛焱": {
+   "name": "辛焱",
+   "key": "Xinyan",
+   "star": 4,
+   "order": 25
+  },
+  "钟离": {
+   "name": "钟离",
+   "key": "Zhongli",
+   "star": 5,
+   "order": 26
+  },
+  "阿贝多": {
+   "name": "阿贝多",
+   "key": "Albedo",
+   "star": 5,
+   "order": 27
+  },
+  "甘雨": {
+   "name": "甘雨",
+   "key": "Ganyu",
+   "star": 5,
+   "order": 28
+  },
+  "魈": {
+   "name": "魈",
+   "key": "Xiao",
+   "star": 5,
+   "order": 29
+  },
+  "胡桃": {
+   "name": "胡桃",
+   "key": "Hutao",
+   "star": 5,
+   "order": 30
+  },
+  "罗莎莉亚": {
+   "name": "罗莎莉亚",
+   "key": "Rosaria",
+   "star": 4,
+   "order": 31
+  },
+  "烟绯": {
+   "name": "烟绯",
+   "key": "Feiyan",
+   "star": 4,
+   "order": 32
+  },
+  "优菈": {
+   "name": "优菈",
+   "key": "Eula",
+   "star": 5,
+   "order": 33
+  },
+  "枫原万叶": {
+   "name": "枫原万叶",
+   "key": "Kazuha",
+   "star": 5,
+   "order": 34
+  },
+  "神里绫华": {
+   "name": "神里绫华",
+   "key": "Ayaka",
+   "star": 5,
+   "order": 35
+  },
+  "早柚": {
+   "name": "早柚",
+   "key": "Sayu",
+   "star": 4,
+   "order": 36
+  },
+  "宵宫": {
+   "name": "宵宫",
+   "key": "Yoimiya",
+   "star": 5,
+   "order": 37
+  },
+  "埃洛伊": {
+   "name": "埃洛伊",
+   "key": "Aloy",
+   "star": 5,
+   "order": 38
+  },
+  "九条裟罗": {
+   "name": "九条裟罗",
+   "key": "Sara",
+   "star": 4,
+   "order": 39
+  },
+  "雷电将军": {
+   "name": "雷电将军",
+   "key": "Shougun",
+   "star": 5,
+   "order": 40
+  },
+  "珊瑚宫心海": {
+   "name": "珊瑚宫心海",
+   "key": "Kokomi",
+   "star": 5,
+   "order": 41
+  },
+  "托马": {
+   "name": "托马",
+   "key": "Tohma",
+   "star": 4,
+   "order": 42
+  },
+  "五郎": {
+   "name": "五郎",
+   "key": "Gorou",
+   "star": 4,
+   "order": 43
+  },
+  "荒泷一斗": {
+   "name": "荒泷一斗",
+   "key": "Itto",
+   "star": 5,
+   "order": 44
+  },
+  "云堇": {
+   "name": "云堇",
+   "key": "Yunjin",
+   "star": 4,
+   "order": 45
+  },
+  "申鹤": {
+   "name": "申鹤",
+   "key": "Shenhe",
+   "star": 5,
+   "order": 46
+  },
+  "八重神子": {
+   "name": "八重神子",
+   "key": "Yae",
+   "star": 5,
+   "order": 47
+  },
+  "神里绫人": {
+   "name": "神里绫人",
+   "key": "Ayato",
+   "star": 5,
+   "order": 48
+  },
+  "夜兰": {
+   "name": "夜兰",
+   "key": "Yelan",
+   "star": 5,
+   "order": 49
+  },
+  "久岐忍": {
+   "name": "久岐忍",
+   "key": "Shinobu",
+   "star": 4,
+   "order": 50
+  },
+  "鹿野院平藏": {
+   "name": "鹿野院平藏",
+   "key": "Heizo",
+   "star": 4,
+   "order": 51
+  },
+  "柯莱": {
+   "name": "柯莱",
+   "key": "Collei",
+   "star": 4,
+   "order": 52
+  },
+  "提纳里": {
+   "name": "提纳里",
+   "key": "Tighnari",
+   "star": 5,
+   "order": 53
+  },
+  "多莉": {
+   "name": "多莉",
+   "key": "Dori",
+   "star": 4,
+   "order": 54
+  },
+  "坎蒂丝": {
+   "name": "坎蒂丝",
+   "key": "Candace",
+   "star": 4,
+   "order": 55
+  },
+  "赛诺": {
+   "name": "赛诺",
+   "key": "Cyno",
+   "star": 5,
+   "order": 56
+  },
+  "妮露": {
+   "name": "妮露",
+   "key": "Nilou",
+   "star": 5,
+   "order": 57
+  },
+  "纳西妲": {
+   "name": "纳西妲",
+   "key": "Nahida",
+   "star": 5,
+   "order": 58
+  },
+  "莱依拉": {
+   "name": "莱依拉",
+   "key": "Layla",
+   "star": 4,
+   "order": 59
+  },
+  "珐露珊": {
+   "name": "珐露珊",
+   "key": "Faruzan",
+   "star": 4,
+   "order": 60
+  },
+  "流浪者": {
+   "name": "流浪者",
+   "key": "Wanderer",
+   "star": 5,
+   "order": 61
+  },
+  "瑶瑶": {
+   "name": "瑶瑶",
+   "key": "Yaoyao",
+   "star": 4,
+   "order": 62
+  },
+  "艾尔海森": {
+   "name": "艾尔海森",
+   "key": "Alhatham",
+   "star": 5,
+   "order": 63
+  },
+  "迪希雅": {
+   "name": "迪希雅",
+   "key": "Dehya",
+   "star": 5,
+   "order": 64
+  },
+  "米卡": {
+   "name": "米卡",
+   "key": "Mika",
+   "star": 4,
+   "order": 65
+  },
+  "卡维": {
+   "name": "卡维",
+   "key": "Kaveh",
+   "star": 4,
+   "order": 66
+  },
+  "白术": {
+   "name": "白术",
+   "key": "Baizhuer",
+   "star": 5,
+   "order": 67
+  },
+  "绮良良": {
+   "name": "绮良良",
+   "key": "Momoka",
+   "star": 4,
+   "order": 68
+  },
+  "琳妮特": {
+   "name": "琳妮特",
+   "key": "Linette",
+   "star": 4,
+   "order": 69
+  },
+  "林尼": {
+   "name": "林尼",
+   "key": "Liney",
+   "star": 5,
+   "order": 70
+  },
+  "菲米尼": {
+   "name": "菲米尼",
+   "key": "Freminet",
+   "star": 4,
+   "order": 71
+  },
+  "那维莱特": {
+   "name": "那维莱特",
+   "key": "Neuvillette",
+   "star": 5,
+   "order": 72
+  },
+  "莱欧斯利": {
+   "name": "莱欧斯利",
+   "key": "Wriothesley",
+   "star": 5,
+   "order": 73
+  },
+  "夏洛蒂": {
+   "name": "夏洛蒂",
+   "key": "Charlotte",
+   "star": 4,
+   "order": 74,
+   "alt": true
+  },
+  "芙宁娜": {
+   "name": "芙宁娜",
+   "key": "Furina",
+   "star": 5,
+   "order": 75
+  },
+  "娜维娅": {
+   "name": "娜维娅",
+   "key": "Navia",
+   "star": 5,
+   "order": 76
+  },
+  "夏沃蕾": {
+   "name": "夏沃蕾",
+   "key": "Chevreuse",
+   "star": 4,
+   "order": 77
+  },
+  "嘉明": {
+   "name": "嘉明",
+   "key": "Gaming",
+   "star": 4,
+   "order": 78
+  },
+  "闲云": {
+   "name": "闲云",
+   "key": "Liuyun",
+   "star": 5,
+   "order": 79
+  },
+  "千织": {
+   "name": "千织",
+   "key": "Chiori",
+   "star": 5,
+   "order": 80
+  },
+  "阿蕾奇诺": {
+   "name": "阿蕾奇诺",
+   "key": "Arlecchino",
+   "star": 5,
+   "order": 81
+  },
+  "赛索斯": {
+   "name": "赛索斯",
+   "key": "Sethos",
+   "star": 4,
+   "order": 82
+  },
+  "克洛琳德": {
+   "name": "克洛琳德",
+   "key": "Clorinde",
+   "star": 5,
+   "order": 83
+  },
+  "希格雯": {
+   "name": "希格雯",
+   "key": "Sigewinne",
+   "star": 5,
+   "order": 84
+  },
+  "艾梅莉埃": {
+   "name": "艾梅莉埃",
+   "key": "Emilie",
+   "star": 5,
+   "order": 85
+  },
+  "卡齐娜": {
+   "name": "卡齐娜",
+   "key": "Kachina",
+   "star": 4,
+   "order": 86
+  },
+  "玛拉妮": {
+   "name": "玛拉妮",
+   "key": "Mualani",
+   "star": 5,
+   "order": 87
+  },
+  "基尼奇": {
+   "name": "基尼奇",
+   "key": "Kinich",
+   "star": 5,
+   "order": 88
+  },
+  "希诺宁": {
+   "name": "希诺宁",
+   "key": "Xilonen",
+   "star": 5,
+   "order": 89
+  },
+  "欧洛伦": {
+   "name": "欧洛伦",
+   "key": "Olorun",
+   "star": 4,
+   "order": 90
+  },
+  "恰斯卡": {
+   "name": "恰斯卡",
+   "key": "Chasca",
+   "star": 5,
+   "order": 91
+  },
+  "茜特菈莉": {
+   "name": "茜特菈莉",
+   "key": "Citlali",
+   "star": 5,
+   "order": 92
+  },
+  "玛薇卡": {
+   "name": "玛薇卡",
+   "key": "Mavuika",
+   "star": 5,
+   "order": 93
+  },
+  "蓝砚": {
+   "name": "蓝砚",
+   "key": "Lanyan",
+   "star": 4,
+   "order": 94
+  },
+  "梦见月瑞希": {
+   "name": "梦见月瑞希",
+   "key": "Mizuki",
+   "star": 5,
+   "order": 95
+  },
+  "伊安珊": {
+   "name": "伊安珊",
+   "key": "Iansan",
+   "star": 4,
+   "order": 96
+  },
+  "瓦雷莎": {
+   "name": "瓦雷莎",
+   "key": "Varesa",
+   "star": 5,
+   "order": 97
+  },
+  "伊法": {
+   "name": "伊法",
+   "key": "Ifa",
+   "star": 4,
+   "order": 98
+  },
+  "爱可菲": {
+   "name": "爱可菲",
+   "key": "Escoffier",
+   "star": 5,
+   "order": 99
+  },
+  "塔利雅": {
+   "name": "塔利雅",
+   "key": "Dahlia",
+   "star": 4,
+   "order": 100
+  },
+  "丝柯克": {
+   "name": "丝柯克",
+   "key": "SkirkNew",
+   "star": 5,
+   "order": 101
+  },
+  "伊涅芙": {
+   "name": "伊涅芙",
+   "key": "Ineffa",
+   "star": 5,
+   "order": 102
+  },
+  "爱诺": {
+   "name": "爱诺",
+   "key": "Aino",
+   "star": 4,
+   "order": 103
+  },
+  "菈乌玛": {
+   "name": "菈乌玛",
+   "key": "Lauma",
+   "star": 5,
+   "order": 104
+  },
+  "菲林斯": {
+   "name": "菲林斯",
+   "key": "Flins",
+   "star": 5,
+   "order": 105
+  },
+  "奈芙尔": {
+   "name": "奈芙尔",
+   "key": "Nefer",
+   "star": 5,
+   "order": 106
+  },
+  "雅珂达": {
+   "name": "雅珂达",
+   "key": "Jahoda",
+   "star": 4,
+   "order": 107
+  },
+  "杜林": {
+   "name": "杜林",
+   "key": "Durin",
+   "star": 5,
+   "order": 108
+  },
+  "哥伦比娅": {
+   "name": "哥伦比娅",
+   "key": "Columbina",
+   "star": 5,
+   "order": 109
+  },
+  "叶洛亚": {
+   "name": "叶洛亚",
+   "key": "Illuga",
+   "star": 4,
+   "order": 110
+  },
+  "兹白": {
+   "name": "兹白",
+   "key": "Zibai",
+   "star": 5,
+   "order": 111
+  },
+  "法尔伽": {
+   "name": "法尔伽",
+   "key": "Varka",
+   "star": 5,
+   "order": 112
+  },
+  "莉奈娅": {
+   "name": "莉奈娅",
+   "key": "Linnea",
+   "star": 5,
+   "order": 113
+  },
+  "布伦妮": {
+   "name": "布伦妮",
+   "key": "Prune",
+   "star": 4,
+   "order": 114
+  },
+  "尼可": {
+   "name": "尼可",
+   "key": "Nicole",
+   "star": 5,
+   "order": 115
+  },
+  "洛恩": {
+   "name": "洛恩",
+   "key": "Lohen",
+   "star": 5,
+   "order": 116
+  },
+  "桑多涅": {
+   "name": "桑多涅",
+   "key": "MarionetteNew",
+   "star": 5,
+   "order": 117
+  },
+  "阿罗夏": {
+   "name": "阿罗夏",
+   "key": "Alyosha",
+   "star": 4,
+   "order": 118
+  },
+  "奥黛塔": {
+   "name": "奥黛塔",
+   "key": "Odette",
+   "star": 5,
+   "order": 119
+  },
+  "薇斯纳": {
+   "name": "薇斯纳",
+   "key": "Vesna",
+   "star": 5,
+   "order": 120
+  },
+  "沃雅妮莎": {
+   "name": "沃雅妮莎",
+   "key": "Vodyanitsa",
+   "star": 5,
+   "order": 121
+  },
+  "瓦列里": {
+   "name": "瓦列里",
+   "key": "Valeriy",
+   "star": 4,
+   "order": 122
+  },
+  "米提亚": {
+   "name": "米提亚",
+   "key": "Mitya",
+   "star": 5,
+   "order": 123
+  },
+  "达妮卡": {
+   "name": "达妮卡",
+   "key": "Danica",
+   "star": 5,
+   "order": 124
+  },
+  "安娜丝塔夏": {
+   "name": "安娜丝塔夏",
+   "key": "Anastasya",
+   "star": 5,
+   "order": 125
+  },
+  "青枰": {
+   "name": "青枰",
+   "key": "Qingping",
+   "star": 4,
+   "order": 126
+  },
+  "萍末": {
+   "name": "萍末",
+   "key": "Pingmo",
+   "star": 5,
+   "order": 127
+  }
+ }
+};
 >>>>
-<<<<
-### GitHub Pages 在国内：页面不许懒加载
-
-- **路由组件全部静态 `import`**：动态 `import()` 会按页分包，点菜单时才去 GitHub Pages 拉分块；墙着 / 半墙状态下拉不到，表现就是「菜单点不动，页面什么都不发生」。全打进主包后，只要页面成功打开过一次，切页不再联网。
-- **代价**：主包约 490 KB / gzip 167 KB。这是故意的取舍 —— 国内网络下，一次成功加载 > 每次切页都可能失败。
-
-### 站点图标
->>>>
-
-== NEWS ==
 
 == DELETES ==
+src/config.js
 
 == CHECKS ==
-grep -q "import Tales from './views/Tales.vue'" src/router.js
-! grep -q 'component: () => import' src/router.js
-grep -q '整站一个主包' README.md
-grep -q '不开 VPN 时工具页按需拉 GitHub Pages 分块失败' CHANGELOG.md
-grep -q 'GitHub Pages 在国内：页面不许懒加载' AGENTS.md
+rm -f AGENTS.md.reorg-old README.md.reorg-old CHANGELOG.md.reorg-old
+test ! -e src/config.js
+test -s src/data/image-dict-fallback.js
+grep -q "window.IMAGE_DICT" src/data/image-dict-fallback.js
+! grep -Rq "target.remove()" src/views
+grep -q "virtual:guide-image-dict" src/composables/useData.js
+grep -q "virtual:guide-image-dict" vite.config.js
+grep -q "loadImageDict" src/views/Tales.vue
+grep -q "loadImageDict" src/views/GiftSet.vue
+grep -q "loadImageDict" src/views/TalesEditor.vue
+grep -q "loadImageDict" src/views/GiftSetEditor.vue
+grep -q "DATA_HEADER.test" src/views/TalesEditor.vue
+grep -q "DATA_HEADER.test" src/views/GiftSetEditor.vue
+grep -q "entryKey = (e) => JSON.stringify" src/views/Tales.vue
+node --check vite.config.js
+node --check src/composables/useData.js
+node -e "const fs=require('fs'),vm=require('vm');const c={window:{}};vm.createContext(c);vm.runInContext(fs.readFileSync('src/data/image-dict-fallback.js','utf8'),c);if(!c.window.IMAGE_DICT||!c.window.IMAGE_DICT.characters)process.exit(1)"
+grep -q "## 在线地址" README.md
+grep -q "## 工具说明" README.md
+grep -q "2026-12-16" CHANGELOG.md
+grep -q "## 七、经验" AGENTS.md
+! grep -q "最后合并" AGENTS.md
