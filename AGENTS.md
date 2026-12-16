@@ -139,7 +139,7 @@
 - 旅闻 UID：`genshin_travelers_tales_uid_v1`；赠礼套装：`genshin_homeworld_gift_sets_owned_v1` / `..._completed_v1` / `..._uid_v1`；草稿：`..._editor_draft_v1`；赠礼套装同步日志：`genshin_homeworld_gift_sets_editor_log_v1`；主题：`adventurer-handbook-theme`。**存储键名不能改**。
 - UID 输入只保留数字并截断 15 位。
 - `public/data/*.js` 是运行时脚本（`window.TRAVELERS_TALES` / `window.HOMEWORLD_GIFT_SETS`），不参与打包；编辑器导出文件名直接是 `tales.js` / `gift-set.js`。
-- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 是主图（yatta），`config.image.alt.prefix` + `key` + `config.image.alt.ext` 是备用图（nanoka）；图片 `@error` 先切备用源一次，两个都失败才隐藏；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
+- 赠礼套装数据：`config.image.prefix` + `key` + `config.image.ext` 是主图（yatta），`config.image.alt.prefix` + `key` + `config.image.alt.ext` 是备用图（nanoka）；每条可带 `alt: true` 强制走备用源（编辑器「用备用源」勾选 / 粘贴备用源链接自动勾上），另一源作为加载失败兜底，两个都失败才隐藏；`preferredCharacters` 存中文名，按图片字典 order 排序；`sets` 按 id 升序。
 - 存档导入是覆盖，不是合并；老格式旅闻存档（id / 两段 / 三段字符串 / 新 JSON 键）都要能读。
 
 ### 依赖与打包
